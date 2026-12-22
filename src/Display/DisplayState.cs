@@ -95,6 +95,12 @@ public sealed class DisplayState
     /// </summary>
     public bool Restore()
     {
+        // telas que o modo "só o óculos" apagou (ou que ficaram apagadas numa queda): religa primeiro
+        var attached = Capture().Monitors.Select(m => m.DeviceName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var off = Monitors.Where(m => !attached.Contains(m.DeviceName) && Displays.HasMonitor(m.DeviceName))
+                          .ToDictionary(m => m.DeviceName, m => m.Bounds, StringComparer.OrdinalIgnoreCase);
+        if (off.Count > 0) Displays.Attach(off);
+
         var now = Capture().Monitors.Select(m => m.DeviceName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var keep = Monitors.Where(m => now.Contains(m.DeviceName)).ToList();
         if (keep.Count == 0) return true;

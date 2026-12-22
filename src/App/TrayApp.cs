@@ -95,6 +95,9 @@ public sealed class TrayApp : ApplicationContext
         telas.DropDownItems.Add(L.T("Juntar uma com a outra (Ctrl+Alt+←)", "Bring together (Ctrl+Alt+←)"), null, (_, _) => _runner?.ChangeArc(a => a.Together()));
         telas.DropDownItems.Add(L.T("Voltar ao padrão", "Reset to default"), null, (_, _) => _runner?.ChangeArc(_ => new ArcSettings()));
         menu.Items.Add(telas);
+        var only = new ToolStripMenuItem(L.T("Usar só o óculos", "Glasses only"), null, (_, _) => { if (_runner != null) _runner.OnlyGlasses = !_runner.OnlyGlasses; });
+        menu.Opening += (_, _) => only.Checked = _runner?.OnlyGlasses ?? false;
+        menu.Items.Add(only);
         menu.Items.Add(startup);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(L.T("Atalhos…", "Shortcuts…"), null, (_, _) => MessageBox.Show(SettingsForm.ShortcutsText,

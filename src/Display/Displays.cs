@@ -97,14 +97,94 @@ public static class Displays
         return ChangeDisplaySettingsExW(displayName, ref dm, IntPtr.Zero, 0, IntPtr.Zero);
     }
 
-    /// <summary>Muda a resolução (tela virtual larga); grava no registro para valer até remover a tela.</summary>
-    public static int SetResolution(string displayName, int width, int height)
+    /// <summary>Muda a resolução e, se hz > 0, a taxa (telas virtuais); grava no registro para valer até remover a tela.</summary>
+    public static int SetResolution(string displayName, int width, int height, int hz = 0)
     {
         var dm = Current(displayName);
-        if (dm.dmPelsWidth == width && dm.dmPelsHeight == height) return 0;
+        if (dm.dmPelsWidth == width && dm.dmPelsHeight == height && (hz <= 0 || dm.dmDisplayFrequency == hz)) return 0;
         dm.dmPelsWidth = width; dm.dmPelsHeight = height;
-        dm.dmFields = 0x00080000 | 0x00100000; // DM_PELSWIDTH | DM_PELSHEIGHT
-        return ChangeDisplaySettingsExW(displayName, ref dm, IntPtr.Zero, 0x1 /* CDS_UPDATEREGISTRY */, IntPtr.Zero);
+        dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
+        if (hz > 0) { dm.dmDisplayFrequency = hz; dm.dmFields |= DM_DISPLAYFREQUENCY; }
+        return ChangeDisplaySettingsExW(displayName, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
+    }
+
+    /// <summary>Taxas que o monitor aceita numa resolução.</summary>
+    public static List<int> Rates(string displayName, int width, int height)
+    {
+        var rates = new SortedSet<int>();
+        var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+        for (int i = 0; EnumDisplaySettingsW(displayName, i, ref dm); i++)
+            if (dm.dmPelsWidth == width && dm.dmPelsHeight == height) rates.Add(dm.dmDisplayFrequency);
+        return rates.ToList();
+    }
+
+    const int DM_POSITION = 0x20, DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000;
+    const int CDS_UPDATEREGISTRY = 0x1, CDS_NORESET = 0x10000000, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP = 0x1;
+
+    /// <summary>A saída existe e tem monitor ligado (mesmo apagada).</summary>
+    public static bool HasMonitor(string displayName)
+    {
+        var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
+        return EnumDisplayDevicesW(displayName, 0, ref dd, 0);
+    }
+
+    /// <summary>Nome da placa de uma saída (ex. "Parsec Virtual Display Adapter").</summary>
+    public static string AdapterName(string displayName)
+    {
+        var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
+        for (int i = 0; EnumDisplayDevicesW(null, i, ref dd, 0); i++, dd.cb = Marshal.SizeOf<DISPLAY_DEVICE>())
+            if (dd.DeviceName.Equals(displayName, StringComparison.OrdinalIgnoreCase)) return dd.DeviceString;
+        return "";
+    }
+
+    /// <summary>A tela faz parte da área de trabalho (não está apagada).</summary>
+    public static bool IsAttached(string displayName)
+    {
+        var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
+        for (int i = 0; EnumDisplayDevicesW(null, i, ref dd, 0); i++, dd.cb = Marshal.SizeOf<DISPLAY_DEVICE>())
+            if (dd.DeviceName.Equals(displayName, StringComparison.OrdinalIgnoreCase)) return (dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0;
+        return false;
+    }
+
+    /// <summary>Tira as telas da área de trabalho (ficam apagadas, como no Win+P). Não serve para a principal.</summary>
+    public static bool Detach(IEnumerable<string> names)
+    {
+        foreach (var n in names)
+        {
+            var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>(), dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT };
+            ChangeDisplaySettingsExW(n, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY | CDS_NORESET, IntPtr.Zero);
+        }
+        return ChangeDisplaySettingsExW(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero) == 0;
+    }
+
+    /// <summary>
+    /// Religa telas apagadas, cada uma no tamanho e posição dados. Se o Windows não religar alguma, manda "Estender"
+    /// (liga todas) e põe as posições de novo. Verdadeiro se todas voltaram.
+    /// </summary>
+    public static bool Attach(IReadOnlyDictionary<string, System.Drawing.Rectangle> rects)
+    {
+        if (rects.Count == 0) return true;
+        void Put()
+        {
+            foreach (var (n, r) in rects)
+            {
+                var dm = new DEVMODE
+                {
+                    dmSize = (short)Marshal.SizeOf<DEVMODE>(), dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT,
+                    dmPositionX = r.X, dmPositionY = r.Y, dmPelsWidth = r.Width, dmPelsHeight = r.Height,
+                };
+                ChangeDisplaySettingsExW(n, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY | CDS_NORESET, IntPtr.Zero);
+            }
+            ChangeDisplaySettingsExW(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+        }
+        Put();
+        Thread.Sleep(500);
+        if (rects.Keys.All(IsAttached)) return true;
+        ExtendAll();
+        Thread.Sleep(1500);
+        Put();
+        Thread.Sleep(500);
+        return rects.Keys.All(IsAttached);
     }
 
     [DllImport("user32.dll")] static extern int SetDisplayConfig(uint numPaths, IntPtr paths, uint numModes, IntPtr modes, uint flags);

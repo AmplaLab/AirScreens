@@ -27,6 +27,7 @@ public sealed class SettingsForm : Form
     readonly Label _sizeV = Val(), _gapV = Val(), _heightV = Val(), _curveV = Val();
     readonly CheckBox _startup = new() { Text = L.T("Iniciar com o Windows", "Start with Windows"), AutoSize = true };
     readonly ComboBox _lang = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
+    readonly CheckBox _only = new() { Text = L.T("Usar só o óculos (apaga as outras telas enquanto ele está em uso)", "Glasses only (turns the other screens off while you wear them)"), AutoSize = true };
     readonly System.Windows.Forms.Timer _sync = new() { Interval = 500 };
     bool _loading;
 
@@ -37,7 +38,7 @@ public sealed class SettingsForm : Form
         Font = new Font("Segoe UI", 10f);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(520, 610);
+        ClientSize = new Size(520, 644);
         Padding = new Padding(16);
         Icon = AppIcon.Get(32);
 
@@ -82,8 +83,13 @@ public sealed class SettingsForm : Form
         _lang.SelectedIndexChanged += (_, _) => { if (!_loading && langCodes[_lang.SelectedIndex] != _runner.Language) BeginInvoke(() => changeLanguage(langCodes[_lang.SelectedIndex])); };
         bottom.Controls.Add(_lang);
 
+        _only.CheckedChanged += (_, _) => { if (!_loading) _runner.OnlyGlasses = _only.Checked; };
+        var onlyRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34 };
+        onlyRow.Controls.Add(_only);
+
         // Dock = Top empilha de baixo para cima na ordem de inclusão: inclui do último para o primeiro
         Controls.Add(bottom);
+        Controls.Add(onlyRow);
         Controls.Add(buttons);
         Controls.Add(sliders);
         Controls.Add(_view);
@@ -108,6 +114,7 @@ public sealed class SettingsForm : Form
             _gap.Value = (int)Math.Round(Math.Clamp(a.GapDeg, 0, 30));
             _height.Value = (int)Math.Round(Math.Clamp(a.HeightDeg, -20, 20));
             _curve.Value = (int)Math.Round(Math.Clamp(a.CurvaturePct, 0, 200));
+            _only.Checked = _runner.OnlyGlasses;
             ShowValues(a);
         }
         finally { _loading = false; }

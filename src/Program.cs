@@ -32,6 +32,8 @@ static class Program
         public float CurvaturaPct { get; set; }
         /// <summary>Idioma: "auto" (o do Windows), "pt" ou "en".</summary>
         public string Idioma { get; set; } = "auto";
+        /// <summary>Apaga as outras telas (notebook, tela do portátil) enquanto o óculos está em uso.</summary>
+        public bool SoOculos { get; set; }
         /// <summary>Erro do giroscópio medido da última vez (°/s em X, Y, Z): ponto de partida da próxima.</summary>
         public float[]? ViesGiro { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] public ScreenMode Mode => Enum.TryParse<ScreenMode>(Modo, out var m) ? m : ScreenMode.Tres;

@@ -62,5 +62,42 @@ public static class MonitorArrangement
         return new Point(right.Right, right.Bottom);
     }
 
+    /// <summary>
+    /// Telas físicas a apagar no modo "só o óculos": todas as ligadas menos o óculos, as virtuais desta sessão e as
+    /// que 'keep' manda manter (outra tela virtual, outro monitor do óculos).
+    /// </summary>
+    public static List<string> ToTurnOff(IEnumerable<string> attached, IReadOnlyList<string> virtualNames, string glassesDevice,
+        Func<string, bool>? keep = null) =>
+        attached.Where(n => !n.Equals(glassesDevice, StringComparison.OrdinalIgnoreCase)
+                            && !virtualNames.Contains(n, StringComparer.OrdinalIgnoreCase)
+                            && !(keep?.Invoke(n) ?? false)).ToList();
+
+    /// <summary>Telas que apagamos e que voltaram sem nós (o usuário deu Win+P → Estender): não apagar de novo.</summary>
+    public static List<string> ReenabledByUser(IEnumerable<string> turnedOff, IEnumerable<string> attached)
+    {
+        var on = attached.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return turnedOff.Where(on.Contains).ToList();
+    }
+
+    /// <summary>Arranjo guardado do usuário: vale o que ele mexeu agora; tela apagada (fora de 'now') mantém a posição antiga.</summary>
+    public static Dictionary<string, int[]> MergePositions(IReadOnlyDictionary<string, int[]>? before, IReadOnlyDictionary<string, int[]> now)
+    {
+        var r = new Dictionary<string, int[]>(StringComparer.OrdinalIgnoreCase);
+        if (before != null) foreach (var (k, v) in before) r[k] = v;
+        foreach (var (k, v) in now) r[k] = v;
+        return r;
+    }
+
+    /// <summary>
+    /// Taxa das telas virtuais: a menor que acompanha o óculos (>= a taxa dele); se nenhuma acompanha, a maior que houver.
+    /// O driver da Parsec não tem 120 Hz em 1920x1080: com o óculos a 120, fica 144.
+    /// </summary>
+    public static int PickVirtualRate(IReadOnlyCollection<int> rates, int glassesHz)
+    {
+        if (rates.Count == 0) return 60;
+        var up = rates.Where(r => r >= glassesHz).ToList();
+        return up.Count > 0 ? up.Min() : rates.Max();
+    }
+
     static int Width(Dictionary<string, MonitorInfo> byName, string name) => byName.TryGetValue(name, out var m) ? m.Bounds.Width : 1920;
 }

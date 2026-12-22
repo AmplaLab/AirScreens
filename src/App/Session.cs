@@ -50,6 +50,15 @@ public sealed class Session
         State = SessionState.Ausente;
     }
 
+    /// <summary>
+    /// As telas virtuais sumiram por fora (o Windows dormiu, o driver as tirou) e quem chama já desfez o resto:
+    /// volta a "removido", e o próximo aviso de óculos presente cria tudo de novo.
+    /// </summary>
+    public void ScreensLost()
+    {
+        if (State is SessionState.Ativo or SessionState.Ausente) State = SessionState.Removido;
+    }
+
     public void Tick()
     {
         if (State == SessionState.Ausente && _now() - _leftAt >= _grace)

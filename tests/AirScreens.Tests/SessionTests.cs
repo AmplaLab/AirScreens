@@ -119,3 +119,42 @@ public class SessionFalhaTests
         Assert.Contains("remover", log);
     }
 }
+
+public class SessionTelasSumiramTests
+{
+    DateTime _now = new(2026, 12, 22, 17, 0, 0);
+    readonly List<string> _log = new();
+
+    Session Nova()
+    {
+        var s = new Session(() => _now, TimeSpan.FromMinutes(2));
+        s.CreateScreens += () => _log.Add("criar");
+        s.RemoveScreens += () => _log.Add("remover");
+        s.StartRendering += () => _log.Add("ligar");
+        s.StopRendering += () => _log.Add("parar");
+        return s;
+    }
+
+    [Fact]
+    public void SumiramComOculosFora_FicaRemovidoECriaQuandoVoltar()
+    {
+        var s = Nova();
+        s.GlassesPresent(true);
+        s.GlassesPresent(false);
+        s.ScreensLost();
+        Assert.Equal(SessionState.Removido, s.State);
+        s.GlassesPresent(true);
+        Assert.Equal(new[] { "criar", "ligar", "parar", "criar", "ligar" }, _log);
+    }
+
+    [Fact]
+    public void SumiramComOculosNoRosto_CriaDeNovoNoProximoAviso()
+    {
+        var s = Nova();
+        s.GlassesPresent(true);
+        s.ScreensLost();
+        s.GlassesPresent(true);
+        Assert.Equal(new[] { "criar", "ligar", "criar", "ligar" }, _log);
+        Assert.Equal(SessionState.Ativo, s.State);
+    }
+}

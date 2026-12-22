@@ -53,7 +53,17 @@ public sealed class SessionRunner : IDisposable
         _session = new Session(() => DateTime.Now, TimeSpan.FromMinutes(2));
         _session.CreateScreens += () => Guard(CreateScreens);
         _session.StartRendering += () => Guard(StartRenderingOrRetry);
-        _session.StopRendering += () => Guard(StopRendering);
+        _session.StopRendering += () => Guard(() =>
+        {
+            StopRendering();
+            if (_turnedOff.Count > 0 && !_onlyGuard.Lost(Environment.TickCount64))
+            {
+                Log.Write("só o óculos: o óculos caiu duas vezes logo depois de apagar as telas; parei de apagar");
+                Message?.Invoke(L.T("Apagar as outras telas está derrubando o óculos neste computador. Deixei as telas ligadas.", "Turning the other screens off is dropping the glasses on this computer. The screens stay on."));
+            }
+            TurnOthersOn(); // tirou o óculos: as outras telas voltam na hora
+            _keptOnByUser.Clear();
+        });
         _session.RemoveScreens += () => Guard(() =>
         {
             RemoveScreens();
@@ -130,10 +140,26 @@ public sealed class SessionRunner : IDisposable
         if (_vNames.Count == 0) return;
         var outs = Outputs.List();
         if (_vNames.Any(v => !outs.Any(o => o.DeviceName.Equals(v, StringComparison.OrdinalIgnoreCase))))
-            throw new InvalidOperationException(L.T("As telas virtuais sumiram (o Windows dormiu ou o driver da Parsec parou). Os monitores foram restaurados.", "The virtual screens disappeared (Windows went to sleep or the Parsec driver stopped). Your displays were restored."));
+        {
+            // o Windows ou o driver tirou as telas: desfaz o resto e espera o óculos para criar de novo
+            long now = Environment.TickCount64;
+            bool twice = now - _lostAt < 60_000;
+            _lostAt = now;
+            Log.Write("as telas virtuais sumiram por fora (estado " + _session.State + ")");
+            bool wasActive = _session.State == SessionState.Ativo;
+            StopRendering();
+            RemoveScreens();
+            if (twice && wasActive)
+                throw new InvalidOperationException(L.T("As telas virtuais sumiram duas vezes em um minuto (o driver da Parsec parou?). Os monitores foram restaurados.", "The virtual screens disappeared twice in a minute (did the Parsec driver stop?). Your displays were restored."));
+            _session.ScreensLost();
+            if (wasActive) Message?.Invoke(L.T("As telas virtuais sumiram; criando de novo.", "The virtual screens disappeared; creating them again."));
+            return;
+        }
         if (_session.State != SessionState.Ativo) return;
         if (_renderFailed || LayoutKey(outs) != _layoutKey)
         {
+            var back = MonitorArrangement.ReenabledByUser(_turnedOff.Keys, DisplayState.Capture().Monitors.Select(m => m.DeviceName));
+            foreach (var n in back) { _turnedOff.Remove(n); _keptOnByUser.Add(n); Log.Write($"só o óculos: {n} foi religada por fora; fica ligada até tirar o óculos"); }
             if (LayoutKey(outs) != _layoutKey) RememberUserLayout(outs); // o usuário mexeu nas telas: guarda e respeita
             StopRendering();
             _session.RenderingFailed();
@@ -166,10 +192,12 @@ public sealed class SessionRunner : IDisposable
                                   && !o.DeviceName.Equals(_glassDev, StringComparison.OrdinalIgnoreCase))
                       .ToDictionary(o => o.DeviceName, o => new[] { o.Desktop.X - center.Desktop.X, o.Desktop.Y - center.Desktop.Y });
         if (pos.Count == 0) return;
-        _cfg.Posicoes = pos;
+        _cfg.Posicoes = MonitorArrangement.MergePositions(_cfg.Posicoes, pos); // tela apagada mantém a posição
         Program.SaveCfg(_cfg);
         Log.Write("arranjo do usuário guardado: " + string.Join(", ", pos.Select(p => $"{p.Key}=({p.Value[0]},{p.Value[1]})")));
     }
+
+    long _lostAt = -120_000;
 
     string LayoutKey(List<OutputRef> outs) => string.Join(";", outs
         .OrderBy(o => o.DeviceName).Select(o => $"{o.DeviceName}@{o.Desktop}"));
@@ -179,9 +207,11 @@ public sealed class SessionRunner : IDisposable
     {
         bool hid = DeviceList.Local.GetHidDevices(AirImu.VendorId)
             .Any(d => d.ProductID == 0x0428 && d.DevicePath.Contains("mi_03", StringComparison.OrdinalIgnoreCase));
-        if (!hid) return false;
-        return FindGlassesOutput() != null;
+        var why = !hid ? "sem o sensor no USB" : FindGlassesOutput() == null ? "sem a tela do óculos no Windows" : "presente";
+        if (why != _presence) { Log.Write("óculos: " + why); _presence = why; }
+        return why == "presente";
     }
+    string _presence = "";
 
     OutputRef? FindGlassesOutput()
     {
@@ -254,12 +284,16 @@ public sealed class SessionRunner : IDisposable
         _vNames = news.OrderBy(o => o.DeviceName.Length).ThenBy(o => o.DeviceName, StringComparer.OrdinalIgnoreCase)
                       .Take(VirtualCount).Select(o => o.DeviceName).ToList();
         var res = ScreenModes.Resolution(_cfg.Mode);
+        int glassHz = Displays.RatesAtCurrentResolution(glass.DeviceName).DefaultIfEmpty(60).Max();
         foreach (var v in _vNames)
-            if (Displays.SetResolution(v, res.Width, res.Height) != 0) Log.Write($"o Windows recusou {res.Width}x{res.Height} em {v}");
-        if (res.Width != 1920) Thread.Sleep(1000);
+        {
+            int hz = MonitorArrangement.PickVirtualRate(Displays.Rates(v, res.Width, res.Height), glassHz);
+            if (Displays.SetResolution(v, res.Width, res.Height, hz) != 0) Log.Write($"o Windows recusou {res.Width}x{res.Height} a {hz} Hz em {v}");
+        }
+        Thread.Sleep(1000);
         foreach (var v in _vNames) // o Windows põe 150% na tela larga: no óculos tudo fica enorme e borrado
             if (!DpiScale.SetTo100(v)) Log.Write($"não consegui pôr {v} em 100%");
-            else Log.Write($"{v}: {res.Width}x{res.Height}, escala {DpiScale.Get(v)}%");
+            else Log.Write($"{v}: {res.Width}x{res.Height} a {Displays.Current(v).dmDisplayFrequency} Hz, escala {DpiScale.Get(v)}%");
         Arrange(glass.DeviceName);
         _justCreated = true;
         Message?.Invoke(_cfg.Mode switch
@@ -282,6 +316,65 @@ public sealed class SessionRunner : IDisposable
         DisplayState.Apply(new Dictionary<string, Point> { [glassDevice] = corner }, _vNames[VirtualCount / 2]);
     }
 
+    // ---------- só o óculos ----------
+
+    readonly Dictionary<string, Rectangle> _turnedOff = new(StringComparer.OrdinalIgnoreCase);
+    readonly OnlyGlassesGuard _onlyGuard = new();
+    readonly HashSet<string> _keptOnByUser = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Apaga as outras telas (notebook, tela do portátil) se a opção estiver ligada e o óculos em uso.</summary>
+    void TurnOthersOff()
+    {
+        if (!_cfg.SoOculos || _vNames.Count == 0 || _glassDev == null || _onlyGuard.GaveUp) return;
+        var now = DisplayState.Capture().Monitors;
+        // nunca apaga outra tela virtual (sobra de outra execução) nem um monitor do óculos
+        bool Keep(string n) => Displays.AdapterName(n).Contains("Parsec", StringComparison.OrdinalIgnoreCase)
+                               || _glassCodes.Contains(Displays.MonitorPnp(n) ?? "")
+                               || _keptOnByUser.Contains(n);
+        var names = MonitorArrangement.ToTurnOff(now.Select(m => m.DeviceName), _vNames, _glassDev, Keep);
+        if (names.Count == 0) return;
+        foreach (var n in names) Log.Write($"só o óculos: vou apagar {n} (placa {Displays.AdapterName(n)}, monitor {Displays.MonitorPnp(n)}); óculos = {_glassDev}");
+        foreach (var m in now.Where(m => names.Contains(m.DeviceName, StringComparer.OrdinalIgnoreCase))) _turnedOff[m.DeviceName] = m.Bounds;
+        bool ok = Displays.Detach(names);
+        Log.Write($"só o óculos: apaguei {string.Join(", ", names)} ({(ok ? "ok" : "o Windows recusou")})");
+        _onlyGuard.TurnedOff(Environment.TickCount64);
+        Thread.Sleep(800);
+    }
+
+    /// <summary>Religa as telas que o modo "só o óculos" apagou.</summary>
+    void TurnOthersOn()
+    {
+        if (_turnedOff.Count == 0) return;
+        var rects = _turnedOff.Where(kv => Displays.HasMonitor(kv.Key)) // tela que saiu de vez não tem o que religar
+                              .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+        _turnedOff.Clear();
+        if (rects.Count == 0) return;
+        bool ok = Displays.Attach(rects);
+        Log.Write($"só o óculos: religuei {string.Join(", ", rects.Keys)} ({(ok ? "ok" : "alguma não voltou")})");
+        if (!ok) Message?.Invoke(L.T("Não consegui religar todas as telas. Use Win+P → Estender.", "Could not turn every screen back on. Use Win+P → Extend."));
+    }
+
+    /// <summary>Opção "usar só o óculos": vale na hora se o óculos está em uso, e fica guardada.</summary>
+    public bool OnlyGlasses
+    {
+        get => _cfg.SoOculos;
+        set
+        {
+            if (value == _cfg.SoOculos) return;
+            _cfg.SoOculos = value;
+            Program.SaveCfg(_cfg);
+            _onlyGuard.Reset();
+            _keptOnByUser.Clear(); // marcou de novo: vale para todas as telas
+            Log.Write("só o óculos: " + (value ? "ligado" : "desligado"));
+            if (_session.State != SessionState.Ativo || !_rendering) return;
+            Guard(() =>
+            {
+                if (value) TurnOthersOff(); else TurnOthersOn();
+                _layoutKey = LayoutKey(Outputs.List()); // mudança nossa: não é para recomeçar o desenho
+            });
+        }
+    }
+
     void Arrange(string glassDevice)
     {
         var now = DisplayState.Capture().Monitors;
@@ -293,6 +386,7 @@ public sealed class SessionRunner : IDisposable
     void RemoveScreens()
     {
         Log.Write("removendo as telas");
+        TurnOthersOn();
         if (_vdd != null)
         {
             _keep?.Dispose(); _keep = null;
@@ -326,6 +420,7 @@ public sealed class SessionRunner : IDisposable
         var glass = FindGlassesOutput() ?? throw new InvalidOperationException(L.T("O monitor do óculos não apareceu no Windows.", "Windows does not show the glasses as a display."));
         _glassDev = glass.DeviceName;
         GlassesToCorner(_glassDev); // o Windows pode ter mudado o óculos de lugar; o resto fica como o usuário deixou
+        TurnOthersOff();
         glass = Outputs.List().First(o => o.DeviceName.Equals(_glassDev, StringComparison.OrdinalIgnoreCase));
 
         // taxa máxima no óculos, só nesta sessão
