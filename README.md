@@ -1,50 +1,51 @@
 # AirScreens
 
-**Telas virtuais em volta da cabeça no XREAL Air 2, no Windows.** · *Virtual screens around your head for the XREAL Air 2 on Windows.*
+**Head-tracked virtual screens for the XREAL Air 2 on Windows.** · [Português](README.pt-BR.md)
 
-O Nebula para Windows foi descontinuado e o Air 2 virou "só uma tela a mais" no computador. O AirScreens cria até três
-monitores de verdade no Windows e desenha eles no óculos, parados no ar: você vira a cabeça e vê a outra tela.
+Nebula for Windows was discontinued, and on a PC the Air 2 became "just one more monitor". AirScreens creates up to
+three real Windows monitors and draws them in the glasses, fixed in space: turn your head to look at the next screen.
 
-> Projeto independente, sem ligação com a XREAL. Testado só com o **XREAL Air 2** num notebook com Windows 11.
+> Independent project, not affiliated with XREAL. Tested only with the **XREAL Air 2** on a Windows 11 laptop.
 
-## O que faz
+## Features
 
-- **1, 2 ou 3 telas** em arco, ou uma **tela larga** (3840×1080). São monitores do Windows: o mouse, as janelas e a
-  barra de tarefas funcionam nelas normalmente.
-- **120 quadros por segundo no óculos**, sem rasgo, com o sensor de giro lido a 1000 vezes por segundo.
-- **Tamanho, espaço entre telas, altura e curvatura** (de plana a curva em volta da cabeça), na janela de configurações
-  e por atalhos.
-- **Recentralizar** traz as telas para a frente, inclusive para cima e para baixo (deitado, por exemplo).
-- Filtro contra a **tremedeira com música**: o som dos alto-falantes nas hastes vibra o sensor de giro.
-- Óculos fora do rosto: as telas esperam **2 minutos**; depois saem e as janelas voltam para as telas normais.
-- O arranjo dos monitores do Windows é guardado e **sempre restaurado** ao sair, mesmo se o programa cair.
-- **Foto do óculos** (Ctrl+Alt+P) em Imagens\AirScreens: o que o olho vê e todas as telas de frente.
-- Atalhos no **controle** (ROG Ally ou controle de Xbox): segure View + Menu e aperte A, B ou o direcional.
+- **1, 2 or 3 screens** in an arc, or one **ultrawide** screen (3840×1080). They are real Windows monitors: mouse,
+  windows and the taskbar work on them as usual.
+- **120 frames per second in the glasses**, no tearing, with the head-tracking sensor read 1000 times per second.
+- **Size, gap, height and curvature** (from flat to wrapped around your head), in the settings window and by shortcut.
+- **Recenter** brings the screens in front of you, up and down too (works lying down).
+- Filter against **shaking with music**: the speakers in the temples vibrate the motion sensor.
+- Glasses off your face: the screens wait **2 minutes**, then go away and your windows return to the normal screens.
+- The Windows display layout is saved and **always restored** on exit, even after a crash.
+- **Glasses snapshot** (Ctrl+Alt+P) in Pictures\AirScreens: what your eye sees, plus every screen from the front.
+- **Controller** shortcuts (ROG Ally or any Xbox controller): hold View + Menu and press A, B or the d-pad.
+- **English and Portuguese**: follows the Windows language; you can switch in the settings window.
 
-## Instalar
+## Install
 
-1. Baixe o `AirScreens_Setup_x.y.z.exe` em [Releases](../../releases) e rode. Ele já traz tudo (não precisa do .NET).
-2. Se faltar o **driver de telas virtuais da Parsec** (gratuito, assinado pela Parsec), o instalador oferece baixar do
-   site da Parsec e instalar. Pede administrador por causa disso.
-3. Ligue o óculos numa porta USB-C com saída de vídeo, deixe o Windows em **Estender** (Win+P), ponha o óculos e
-   fique parado olhando para a frente uns 2 segundos enquanto ele calibra.
+1. Download `AirScreens_Setup_x.y.z.exe` from [Releases](../../releases) and run it. Everything is included (no .NET
+   install needed).
+2. If the **Parsec Virtual Display Driver** is missing (free, signed by Parsec), the installer offers to download it
+   from Parsec's website and install it. That is why it asks for administrator rights.
+3. Plug the glasses into a USB-C port with video output, set Windows to **Extend** (Win+P), put the glasses on and look
+   straight ahead for about 2 seconds while it calibrates.
 
-## Atalhos
+## Shortcuts
 
-| Teclado | Controle (segurando View + Menu) | O que faz |
+| Keyboard | Controller (holding View + Menu) | Action |
 |---|---|---|
-| Ctrl+Alt+0 | A | recentralizar |
-| Ctrl+Alt+M | B | levar o mouse para a tela que você está olhando |
-| Ctrl+Alt+↑ / ↓ | ↑ / ↓ | telas maiores / menores |
-| Ctrl+Alt+→ / ← | → / ← | afastar / juntar as telas |
-| Ctrl+Alt+P | | foto do óculos |
-| Ctrl+Alt+Q | | sair |
+| Ctrl+Alt+0 | A | recenter |
+| Ctrl+Alt+M | B | move the mouse to the screen you are looking at |
+| Ctrl+Alt+↑ / ↓ | ↑ / ↓ | bigger / smaller screens |
+| Ctrl+Alt+→ / ← | → / ← | spread apart / bring together |
+| Ctrl+Alt+P | | glasses snapshot |
+| Ctrl+Alt+Q | | exit |
 
-Dois cliques no ícone perto do relógio abrem as **configurações**.
+Double-click the tray icon to open the **settings**.
 
-## Compilar
+## Build
 
-Precisa do .NET 10 SDK (Windows, x64).
+Requires the .NET 10 SDK (Windows, x64).
 
 ```powershell
 dotnet test tests\AirScreens.Tests
@@ -52,33 +53,28 @@ dotnet publish src\AirScreens.csproj -c Release -r win-x64 --self-contained true
 & "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" installer\AirScreens.iss
 ```
 
-Como funciona, em resumo: o driver da Parsec cria os monitores virtuais (`src/Vdd`), a Desktop Duplication copia a
-imagem deles (`src/Render`), o sensor do óculos é lido por HID (`src/Imu`, `src/Tracking`) e o Direct3D 11 desenha as
-telas na tela do próprio óculos, que é bloqueada para o mouse e para as janelas (`src/Input`).
+How it works, in short: the Parsec driver creates the virtual monitors (`src/Vdd`), Desktop Duplication captures them
+(`src/Render`), the glasses' motion sensor is read over HID (`src/Imu`, `src/Tracking`), and Direct3D 11 draws the
+screens on the glasses' own display, which is fenced off from the mouse and from windows (`src/Input`). User-facing
+text lives in `L.T("português", "English")` calls; source comments are in Portuguese.
 
-## Contribuir
+## Contributing
 
-Testes com **outros óculos** (Air, Air 2 Pro, Air 2 Ultra, One), **outros computadores** e **tradução para o inglês**
-são muito bem-vindos. Abra uma *issue* contando o modelo do óculos, o computador e o que aconteceu; o registro fica em
+Tests with **other glasses** (Air, Air 2 Pro, Air 2 Ultra, One), **other computers** and **other languages** are very
+welcome. Open an *issue* with your glasses model, your computer and what happened; the log is at
 `%LOCALAPPDATA%\AirScreens\airscreens.log`.
 
----
+## Credits
 
-### English
-
-Windows tray app that turns the XREAL Air 2 into 1–3 head-tracked virtual monitors (or one 3840×1080 ultrawide) at
-120 Hz, using the Parsec Virtual Display Driver, Desktop Duplication and Direct3D 11. Adjustable size, spacing, height
-and curvature; recenter (yaw + pitch); speaker-vibration filter; display layout always restored on exit. The UI is in
-Brazilian Portuguese for now — translations are welcome. Not affiliated with XREAL.
-
-## Créditos / Credits
-
-- Protocolo do sensor do óculos: [xrealAirLinuxDriver](https://github.com/TheJackiMonster/xrealAirLinuxDriver) (MIT).
-- Interface do driver de telas virtuais: [parsec-vdd](https://github.com/nomi-san/parsec-vdd) (MIT); driver da
+- Glasses sensor protocol: [xrealAirLinuxDriver](https://github.com/TheJackiMonster/xrealAirLinuxDriver) (MIT).
+- Virtual display driver interface: [parsec-vdd](https://github.com/nomi-san/parsec-vdd) (MIT); driver by
   [Parsec](https://parsec.app).
-- Bibliotecas (lista completa e licenças em [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)): [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (MIT),
+- Libraries (full list and licenses in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)):
+  [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows) (MIT),
   [HidSharp](https://www.zer7.com/software/hidsharp) (Apache 2.0).
 
-## Licença
+XREAL, Air 2 and Nebula are trademarks of XREAL, used here only to say what AirScreens works with.
+
+## License
 
 [MIT](LICENSE).

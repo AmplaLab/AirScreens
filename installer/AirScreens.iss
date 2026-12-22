@@ -3,7 +3,7 @@
 ;        ISCC.exe installer\AirScreens.iss
 
 #define MyAppName "AirScreens"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define ParsecUrl "https://builds.parsec.app/vdd/parsec-vdd-0.45.0.0.exe"
 #define ParsecSha256 "e23332448fdaf5aa017cb308db5ef6855fac526a7ded05d80c039404126d5362"
 
@@ -30,10 +30,25 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
+[CustomMessages]
+en.Atalho=Create a desktop shortcut
+pt.Atalho=Criar atalho na área de trabalho
+en.Config=AirScreens settings
+pt.Config=Configurações do AirScreens
+en.Abrir=Open AirScreens now
+pt.Abrir=Abrir o AirScreens agora
+en.Pergunta=AirScreens needs the Parsec Virtual Display Driver (free, signed by Parsec, 0.5 MB).%n%nDownload it from the Parsec website and install it now?
+pt.Pergunta=O AirScreens precisa do driver de telas virtuais da Parsec (gratuito, assinado pela Parsec, 0,5 MB).%n%nBaixar do site da Parsec e instalar agora?
+en.Falhou=The Parsec driver did not install (code %1). Install it later from the Parsec website: %2
+pt.Falhou=O driver da Parsec não instalou (código %1). Instale depois pelo site da Parsec: %2
+en.NaoBaixou=Could not download the Parsec driver: %1%nInstall it later from the Parsec website: %2
+pt.NaoBaixou=Não consegui baixar o driver da Parsec: %1%nInstale depois pelo site da Parsec: %2
+
 [Tasks]
-Name: "atalho"; Description: "Criar atalho na área de trabalho"; Flags: unchecked
+Name: "atalho"; Description: "{cm:Atalho}"; Flags: unchecked
 
 [Files]
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
@@ -42,11 +57,11 @@ Source: "..\publish-instalador\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: i
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\AirScreens.exe"
-Name: "{group}\Configurações do AirScreens"; Filename: "{app}\AirScreens.exe"; Parameters: "--configuracoes"
+Name: "{group}\{cm:Config}"; Filename: "{app}\AirScreens.exe"; Parameters: "--configuracoes"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\AirScreens.exe"; Tasks: atalho
 
 [Run]
-Filename: "{app}\AirScreens.exe"; Parameters: "--configuracoes"; Description: "Abrir o AirScreens agora"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\AirScreens.exe"; Parameters: "--configuracoes"; Description: "{cm:Abrir}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM AirScreens.exe"; Flags: runhidden; RunOnceId: "FecharAirScreens"
@@ -68,16 +83,15 @@ var Code: Integer; Arq: String;
 begin
   if CurStep <> ssPostInstall then Exit;
   if DriverParsecInstalado() then Exit;
-  if WizardSilent() or (MsgBox('O AirScreens precisa do driver de telas virtuais da Parsec (gratuito, assinado pela Parsec, 0,5 MB).' + #13#10 + #13#10 +
-      'Baixar do site da Parsec e instalar agora?', mbConfirmation, MB_YESNO) = IDYES) then
+  if WizardSilent() or (MsgBox(CustomMessage('Pergunta'), mbConfirmation, MB_YESNO) = IDYES) then
   begin
     try
       DownloadTemporaryFile('{#ParsecUrl}', 'parsec-vdd-0.45.0.0.exe', '{#ParsecSha256}', nil);
       Arq := ExpandConstant('{tmp}\parsec-vdd-0.45.0.0.exe');
       if not Exec(Arq, '/S', '', SW_SHOW, ewWaitUntilTerminated, Code) or (Code <> 0) then
-        MsgBox('O driver da Parsec não instalou (código ' + IntToStr(Code) + '). Instale depois pelo site da Parsec: {#ParsecUrl}', mbError, MB_OK);
+        MsgBox(FmtMessage(CustomMessage('Falhou'), [IntToStr(Code), '{#ParsecUrl}']), mbError, MB_OK);
     except
-      MsgBox('Não consegui baixar o driver da Parsec: ' + GetExceptionMessage + #13#10 + 'Instale depois pelo site da Parsec: {#ParsecUrl}', mbError, MB_OK);
+      MsgBox(FmtMessage(CustomMessage('NaoBaixou'), [GetExceptionMessage, '{#ParsecUrl}']), mbError, MB_OK);
     end;
   end;
 end;

@@ -47,7 +47,7 @@ public sealed class AirImu : IDisposable
 
     public void Start()
     {
-        if (!_dev.TryOpen(out _stream)) throw new InvalidOperationException("Não abriu a interface do sensor do óculos.");
+        if (!_dev.TryOpen(out _stream)) throw new InvalidOperationException(L.T("Não abriu a interface do sensor do óculos.", "Could not open the glasses sensor interface."));
         _stream.ReadTimeout = 500;
         _stream.WriteTimeout = 500;
         SendCommand(0x19, 0x00);   // para o fluxo (pode já estar ligado)

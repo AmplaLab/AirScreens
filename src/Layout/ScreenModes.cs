@@ -11,6 +11,6 @@ public static class ScreenModes
     public static Size Resolution(ScreenMode m) => m == ScreenMode.Larga ? new Size(3840, 1080) : new Size(1920, 1080);
     public static string Name(ScreenMode m) => m switch
     {
-        ScreenMode.Uma => "1 tela", ScreenMode.Duas => "2 telas", ScreenMode.Tres => "3 telas", _ => "Tela larga",
+        ScreenMode.Uma => L.T("1 tela", "1 screen"), ScreenMode.Duas => L.T("2 telas", "2 screens"), ScreenMode.Tres => L.T("3 telas", "3 screens"), _ => L.T("Tela larga", "Ultrawide"),
     };
 }

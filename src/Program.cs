@@ -30,6 +30,8 @@ static class Program
         public float AlturaGraus { get; set; }
         /// <summary>0 = telas planas, 100 = curvas acompanhando o giro da cabeça.</summary>
         public float CurvaturaPct { get; set; }
+        /// <summary>Idioma: "auto" (o do Windows), "pt" ou "en".</summary>
+        public string Idioma { get; set; } = "auto";
         /// <summary>Erro do giroscópio medido da última vez (°/s em X, Y, Z): ponto de partida da próxima.</summary>
         public float[]? ViesGiro { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] public ScreenMode Mode => Enum.TryParse<ScreenMode>(Modo, out var m) ? m : ScreenMode.Tres;
@@ -78,6 +80,7 @@ static class Program
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) => { Log.Write("ERRO fatal: " + e.ExceptionObject); TrayApp.Emergency(); };
 
+        L.Set(LoadCfg().Idioma);
         Application.Run(new TrayApp(openSettings: args.Contains("--configuracoes")));
         return 0;
     }

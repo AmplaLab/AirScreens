@@ -71,10 +71,10 @@ public sealed class ParsecVdd : IDisposable
     public static string StatusText(VddStatus s) => s switch
     {
         VddStatus.Ok => "Driver de monitor virtual pronto.",
-        VddStatus.NaoInstalado => "O driver de monitor virtual da Parsec não está instalado (parsec-vdd-0.45.0.0.exe).",
-        VddStatus.Desabilitado => "O driver de monitor virtual da Parsec está desabilitado no Gerenciador de Dispositivos.",
-        VddStatus.ReiniciarPc => "Reinicie o computador para terminar a instalação do driver da Parsec.",
-        _ => "O driver de monitor virtual da Parsec está com erro.",
+        VddStatus.NaoInstalado => L.T("O driver de monitor virtual da Parsec não está instalado (parsec-vdd-0.45.0.0.exe).", "The Parsec Virtual Display Driver is not installed (parsec-vdd-0.45.0.0.exe)."),
+        VddStatus.Desabilitado => L.T("O driver de monitor virtual da Parsec está desabilitado no Gerenciador de Dispositivos.", "The Parsec Virtual Display Driver is disabled in Device Manager."),
+        VddStatus.ReiniciarPc => L.T("Reinicie o computador para terminar a instalação do driver da Parsec.", "Restart the computer to finish installing the Parsec driver."),
+        _ => L.T("O driver de monitor virtual da Parsec está com erro.", "The Parsec Virtual Display Driver reports an error."),
     };
 
     public static ParsecVdd Open()
@@ -101,7 +101,7 @@ public sealed class ParsecVdd : IDisposable
             }
         }
         finally { SetupDiDestroyDeviceInfoList(set); }
-        throw new InvalidOperationException("Não consegui abrir o driver de monitor virtual da Parsec.");
+        throw new InvalidOperationException(L.T("Não consegui abrir o driver de monitor virtual da Parsec.", "Could not open the Parsec Virtual Display Driver."));
     }
 
     int Io(uint code, byte[]? data, uint timeoutMs = 1000)

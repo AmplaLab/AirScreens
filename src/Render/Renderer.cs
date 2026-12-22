@@ -356,11 +356,11 @@ float4 PS(PSIn i) : SV_Target {
         DrawScene(_rtv, _w, _h, view, Projection(), t);
         if (Interlocked.Exchange(ref _snapPath, null) is { } snap)
         {
-            using (var back = _swap.GetBuffer<ID3D11Texture2D>(0)) SaveTexture(back, snap.Replace(".png", "-visao.png"));
-            SaveOverview(snap.Replace(".png", "-telas.png"), t);
+            using (var back = _swap.GetBuffer<ID3D11Texture2D>(0)) SaveTexture(back, snap.Replace(".png", L.T("-visao.png", "-view.png")));
+            SaveOverview(snap.Replace(".png", L.T("-telas.png", "-screens.png")), t);
         }
         var hr = _swap.Present(1, PresentFlags.None);
-        if (hr.Failure) throw new InvalidOperationException($"A placa de vídeo recusou o quadro (0x{hr.Code:X8}).");
+        if (hr.Failure) throw new InvalidOperationException(L.T($"A placa de vídeo recusou o quadro (0x{hr.Code:X8}).", $"The graphics card rejected the frame (0x{hr.Code:X8})."));
         Presented++;
     }
 

@@ -7,7 +7,7 @@ public sealed class TrayApp : ApplicationContext
     readonly SessionRunner _runner;
     readonly Form _msg = new(); // janela invisível só para receber os atalhos globais
     readonly HotKeys _hk;
-    readonly ToolStripMenuItem _startup;
+    ToolStripMenuItem _startup;
     readonly System.Windows.Forms.Timer _status;
     bool _exiting;
 
@@ -15,28 +15,8 @@ public sealed class TrayApp : ApplicationContext
 
     public TrayApp(bool openSettings = false)
     {
-        _startup = new ToolStripMenuItem("Iniciar com o Windows", null, (_, _) => ToggleStartup()) { Checked = File.Exists(StartupLink) };
-        var menu = new ContextMenuStrip();
-        var cfg = menu.Items.Add("Configurações…", null, (_, _) => OpenSettings());
-        cfg.Font = new Font(cfg.Font, FontStyle.Bold);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Recentralizar (Ctrl+Alt+0)", null, (_, _) => _runner?.Recenter());
-        menu.Items.Add("Mouse na tela olhada (Ctrl+Alt+M)", null, (_, _) => _runner?.PointerToLooked());
-        menu.Items.Add("Foto do óculos (Ctrl+Alt+P)", null, (_, _) => _runner?.Snapshot());
-        var telas = new ToolStripMenuItem("Telas");
-        telas.DropDownItems.Add("Mais perto / maiores (Ctrl+Alt+↑)", null, (_, _) => _runner?.ChangeArc(a => a.Bigger()));
-        telas.DropDownItems.Add("Mais longe / menores (Ctrl+Alt+↓)", null, (_, _) => _runner?.ChangeArc(a => a.Smaller()));
-        telas.DropDownItems.Add("Afastar uma da outra (Ctrl+Alt+→)", null, (_, _) => _runner?.ChangeArc(a => a.Apart()));
-        telas.DropDownItems.Add("Juntar uma com a outra (Ctrl+Alt+←)", null, (_, _) => _runner?.ChangeArc(a => a.Together()));
-        telas.DropDownItems.Add("Voltar ao padrão", null, (_, _) => _runner?.ChangeArc(_ => new ArcSettings()));
-        menu.Items.Add(telas);
-        menu.Items.Add(_startup);
-        menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Atalhos…", null, (_, _) => MessageBox.Show(SettingsForm.ShortcutsText,
-            "AirScreens — atalhos", MessageBoxButtons.OK, MessageBoxIcon.Information));
-        menu.Items.Add("Sair (Ctrl+Alt+Q)", null, (_, _) => Exit());
-
-        _icon = new NotifyIcon { Icon = AppIcon.Get(SystemInformation.SmallIconSize.Width), Text = "AirScreens", ContextMenuStrip = menu, Visible = true };
+        _icon = new NotifyIcon { Icon = AppIcon.Get(SystemInformation.SmallIconSize.Width), Text = "AirScreens", Visible = true };
+        _startup = BuildMenu();
         _icon.DoubleClick += (_, _) => OpenSettings();
 
         _current = this;
@@ -91,11 +71,48 @@ public sealed class TrayApp : ApplicationContext
 
         Microsoft.Win32.SystemEvents.SessionEnding += OnSessionEnding; // desligar/sair do Windows: restaura antes
 
-        Balloon("Ponha o óculos: as três telas aparecem sozinhas.", ToolTipIcon.Info);
+        Balloon(L.T("Ponha o óculos: as telas aparecem sozinhas.", "Put the glasses on: the screens appear by themselves."), ToolTipIcon.Info);
         // começa só depois que o laço de mensagens estiver rodando (um erro logo no início precisa conseguir fechar)
         var go = new System.Windows.Forms.Timer { Interval = 100 };
         go.Tick += (_, _) => { go.Stop(); go.Dispose(); _runner.Start(); if (openSettings) OpenSettings(); };
         go.Start();
+    }
+
+    ToolStripMenuItem BuildMenu()
+    {
+        var startup = new ToolStripMenuItem(L.T("Iniciar com o Windows", "Start with Windows"), null, (_, _) => ToggleStartup()) { Checked = File.Exists(StartupLink) };
+        var menu = new ContextMenuStrip();
+        var cfg = menu.Items.Add(L.T("Configurações…", "Settings…"), null, (_, _) => OpenSettings());
+        cfg.Font = new Font(cfg.Font, FontStyle.Bold);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(L.T("Recentralizar (Ctrl+Alt+0)", "Recenter (Ctrl+Alt+0)"), null, (_, _) => _runner?.Recenter());
+        menu.Items.Add(L.T("Mouse na tela olhada (Ctrl+Alt+M)", "Mouse to the screen you look at (Ctrl+Alt+M)"), null, (_, _) => _runner?.PointerToLooked());
+        menu.Items.Add(L.T("Foto do óculos (Ctrl+Alt+P)", "Glasses snapshot (Ctrl+Alt+P)"), null, (_, _) => _runner?.Snapshot());
+        var telas = new ToolStripMenuItem(L.T("Telas", "Screens"));
+        telas.DropDownItems.Add(L.T("Mais perto / maiores (Ctrl+Alt+↑)", "Closer / bigger (Ctrl+Alt+↑)"), null, (_, _) => _runner?.ChangeArc(a => a.Bigger()));
+        telas.DropDownItems.Add(L.T("Mais longe / menores (Ctrl+Alt+↓)", "Farther / smaller (Ctrl+Alt+↓)"), null, (_, _) => _runner?.ChangeArc(a => a.Smaller()));
+        telas.DropDownItems.Add(L.T("Afastar uma da outra (Ctrl+Alt+→)", "Spread apart (Ctrl+Alt+→)"), null, (_, _) => _runner?.ChangeArc(a => a.Apart()));
+        telas.DropDownItems.Add(L.T("Juntar uma com a outra (Ctrl+Alt+←)", "Bring together (Ctrl+Alt+←)"), null, (_, _) => _runner?.ChangeArc(a => a.Together()));
+        telas.DropDownItems.Add(L.T("Voltar ao padrão", "Reset to default"), null, (_, _) => _runner?.ChangeArc(_ => new ArcSettings()));
+        menu.Items.Add(telas);
+        menu.Items.Add(startup);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(L.T("Atalhos…", "Shortcuts…"), null, (_, _) => MessageBox.Show(SettingsForm.ShortcutsText,
+            L.T("AirScreens — atalhos", "AirScreens — shortcuts"), MessageBoxButtons.OK, MessageBoxIcon.Information));
+        menu.Items.Add(L.T("Sair (Ctrl+Alt+Q)", "Exit (Ctrl+Alt+Q)"), null, (_, _) => Exit());
+        var old = _icon.ContextMenuStrip;
+        _icon.ContextMenuStrip = menu;
+        old?.Dispose();
+        return startup;
+    }
+
+    /// <summary>Troca o idioma (auto, pt ou en): guarda, refaz o menu e reabre a janela de configurações.</summary>
+    void ChangeLanguage(string choice)
+    {
+        _runner.Language = choice;
+        L.Set(choice);
+        _startup = BuildMenu();
+        if (_settings != null && !_settings.IsDisposed) { _settings.Close(); _settings = null; OpenSettings(); }
     }
 
     static TrayApp? _current;
@@ -119,7 +136,7 @@ public sealed class TrayApp : ApplicationContext
     {
         if (_settings == null || _settings.IsDisposed)
         {
-            _settings = new SettingsForm(_runner, () => File.Exists(StartupLink), ToggleStartup);
+            _settings = new SettingsForm(_runner, () => File.Exists(StartupLink), ToggleStartup, ChangeLanguage);
             _settings.Show();
         }
         if (_settings.WindowState == FormWindowState.Minimized) _settings.WindowState = FormWindowState.Normal;
@@ -137,11 +154,11 @@ public sealed class TrayApp : ApplicationContext
                 dynamic lnk = ((dynamic)shell).CreateShortcut(StartupLink);
                 lnk.TargetPath = Environment.ProcessPath;
                 lnk.WorkingDirectory = AppContext.BaseDirectory;
-                lnk.Description = "AirScreens — telas no óculos XREAL Air 2";
+                lnk.Description = L.T("AirScreens — telas no óculos XREAL Air 2", "AirScreens — screens in the XREAL Air 2 glasses");
                 lnk.Save();
             }
         }
-        catch (Exception ex) { Balloon("Não consegui mudar a inicialização: " + ex.Message, ToolTipIcon.Warning); }
+        catch (Exception ex) { Balloon(L.T("Não consegui mudar a inicialização: ", "Could not change the startup setting: ") + ex.Message, ToolTipIcon.Warning); }
         _startup.Checked = File.Exists(StartupLink);
     }
 
