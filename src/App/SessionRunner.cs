@@ -1,0 +1,495 @@
+// Liga a sessão (Session) às peças reais: driver da Parsec, arranjo dos monitores, sensor, desenho, mouse e janelas.
+// Roda na thread da interface (Windows Forms); o desenho roda numa thread própria.
+using System.Drawing;
+using System.Numerics;
+using HidSharp;
+
+namespace AirScreens;
+
+public sealed class SessionRunner : IDisposable
+{
+    int _vCount = 3;
+    int VirtualCount => _vCount;
+
+    readonly Session _session;
+    readonly System.Windows.Forms.Timer _timer;
+    readonly Program.Config _cfg = Program.LoadCfg();
+    readonly HeadTracker _tracker = new();
+
+    /// <summary>Avisos para o usuário (bandeja ou console).</summary>
+    public event Action<string>? Message;
+    /// <summary>Erro que impede continuar: quem usa o runner deve fechar o programa.</summary>
+    public event Action<string>? Fatal;
+
+    // telas virtuais
+    ParsecVdd? _vdd;
+    VddKeepAlive? _keep;
+    readonly List<int> _vIdx = new();
+    List<string> _vNames = new();
+    DisplayState? _prior;
+    long _glassLuid;
+    HashSet<string> _glassCodes = new(StringComparer.OrdinalIgnoreCase);
+
+    // desenho
+    AirImu? _imu;
+    Form? _form;
+    Renderer? _renderer;
+    Thread? _rt;
+    volatile bool _rendering;
+    MouseGuard? _mouseGuard;
+    WindowGuard? _winGuard;
+    string? _glassDev;
+    int _rateBefore;
+    bool _broken;
+
+    public SessionState State => _session.State;
+    public string Status { get; private set; } = "Esperando o óculos.";
+
+    public SessionRunner()
+    {
+        _tracker.FlipYaw = _cfg.FlipYaw; _tracker.FlipPitch = _cfg.FlipPitch; _tracker.FlipRoll = _cfg.FlipRoll;
+        _tracker.PredictSeconds = _cfg.Predict ? 0.012f : 0f;
+
+        _session = new Session(() => DateTime.Now, TimeSpan.FromMinutes(2));
+        _session.CreateScreens += () => Guard(CreateScreens);
+        _session.StartRendering += () => Guard(StartRenderingOrRetry);
+        _session.StopRendering += () => Guard(StopRendering);
+        _session.RemoveScreens += () => Guard(() =>
+        {
+            RemoveScreens();
+            Message?.Invoke("Telas removidas: óculos fora há 2 minutos. As janelas voltaram para as telas normais.");
+        });
+
+        _timer = new System.Windows.Forms.Timer { Interval = 500 };
+        _timer.Tick += (_, _) => Poll();
+    }
+
+    public void Start() { Poll(); _timer.Start(); }
+
+    void Guard(Action a)
+    {
+        if (_broken) return;
+        try { a(); }
+        catch (Exception ex)
+        {
+            Log.Write("ERRO: " + ex);
+            _broken = true;
+            _timer.Stop();
+            try { StopRendering(); } catch { }
+            try { RemoveScreens(); } catch { }
+            Fatal?.Invoke(ex.Message);
+        }
+    }
+
+    // ---------- presença do óculos ----------
+
+    void Poll()
+    {
+        if (_broken) return;
+        Guard(() =>
+        {
+            _session.GlassesPresent(GlassesPresent());
+            _session.Tick();
+            Watch();
+            LogBias();
+        });
+        Status = _session.State switch
+        {
+            SessionState.Esperando => "Esperando o óculos.",
+            SessionState.Ativo => _tracker.Calibrating ? "Calibrando: fique parado olhando para frente." : "Em uso.",
+            SessionState.Ausente => "Óculos fora do rosto: as telas ficam por 2 minutos.",
+            _ => "Telas removidas. Ponha o óculos para voltar.",
+        };
+    }
+
+    bool _justCreated;
+    volatile bool _renderFailed;
+    string _layoutKey = "";
+
+    void StartRenderingOrRetry()
+    {
+        bool first = _justCreated;
+        _justCreated = false;
+        try { StartRendering(); }
+        catch (Exception ex)
+        {
+            Log.Write("desenho não começou: " + ex);
+            try { StopRendering(); } catch { }
+            if (first) throw; // na primeira vez, falha = erro de verdade
+            Message?.Invoke("O óculos voltou mas o desenho não começou (" + ex.Message + "). Tentando de novo.");
+            _session.RenderingFailed();
+        }
+    }
+
+    /// <summary>
+    /// Enquanto as telas existem: se uma tela virtual sumiu (o Windows dormiu, o driver caiu), desfaz tudo; se o
+    /// desenho falhou ou o Windows mexeu nas posições, recomeça o desenho.
+    /// </summary>
+    void Watch()
+    {
+        if (_vNames.Count == 0) return;
+        var outs = Outputs.List();
+        if (_vNames.Any(v => !outs.Any(o => o.DeviceName.Equals(v, StringComparison.OrdinalIgnoreCase))))
+            throw new InvalidOperationException("As telas virtuais sumiram (o Windows dormiu ou o driver da Parsec parou). Os monitores foram restaurados.");
+        if (_session.State != SessionState.Ativo) return;
+        if (_renderFailed || LayoutKey(outs) != _layoutKey)
+        {
+            if (LayoutKey(outs) != _layoutKey) RememberUserLayout(outs); // o usuário mexeu nas telas: guarda e respeita
+            StopRendering();
+            _session.RenderingFailed();
+            _session.GlassesPresent(true); // tenta de novo já (sem criar telas)
+        }
+    }
+
+    long _biasLogAt;
+    void LogBias()
+    {
+        if (_session.State != SessionState.Ativo || _tracker.Calibrating) return;
+        long now = Environment.TickCount64;
+        if (now - _biasLogAt < 60_000) return;
+        _biasLogAt = now;
+        var b = _tracker.Bias * (180f / MathF.PI);
+        var (y, p, _) = _tracker.AnglesDeg();
+        Log.Write($"viés do giroscópio (°/s): {b.X:0.000} {b.Y:0.000} {b.Z:0.000}; olhando giro {y:0.0}° vert {p:0.0}°");
+        if (MathF.Max(MathF.Abs(b.X), MathF.Max(MathF.Abs(b.Y), MathF.Abs(b.Z))) < 3f)
+        {
+            _cfg.ViesGiro = new[] { b.X, b.Y, b.Z };
+            Program.SaveCfg(_cfg);
+        }
+    }
+
+    void RememberUserLayout(List<OutputRef> outs)
+    {
+        var center = outs.FirstOrDefault(o => o.DeviceName.Equals(_vNames[VirtualCount / 2], StringComparison.OrdinalIgnoreCase));
+        if (center == null) return;
+        var pos = outs.Where(o => !_vNames.Contains(o.DeviceName, StringComparer.OrdinalIgnoreCase)
+                                  && !o.DeviceName.Equals(_glassDev, StringComparison.OrdinalIgnoreCase))
+                      .ToDictionary(o => o.DeviceName, o => new[] { o.Desktop.X - center.Desktop.X, o.Desktop.Y - center.Desktop.Y });
+        if (pos.Count == 0) return;
+        _cfg.Posicoes = pos;
+        Program.SaveCfg(_cfg);
+        Log.Write("arranjo do usuário guardado: " + string.Join(", ", pos.Select(p => $"{p.Key}=({p.Value[0]},{p.Value[1]})")));
+    }
+
+    string LayoutKey(List<OutputRef> outs) => string.Join(";", outs
+        .OrderBy(o => o.DeviceName).Select(o => $"{o.DeviceName}@{o.Desktop}"));
+
+    /// <summary>O Air 2 some do USB quando sai do rosto: presente = sensor no USB e monitor do óculos no Windows.</summary>
+    bool GlassesPresent()
+    {
+        bool hid = DeviceList.Local.GetHidDevices(AirImu.VendorId)
+            .Any(d => d.ProductID == 0x0428 && d.DevicePath.Contains("mi_03", StringComparison.OrdinalIgnoreCase));
+        if (!hid) return false;
+        return FindGlassesOutput() != null;
+    }
+
+    OutputRef? FindGlassesOutput()
+    {
+        var outs = Outputs.List();
+        if (_glassCodes.Count > 0)
+        {
+            var o = outs.FirstOrDefault(x => _glassCodes.Contains(x.Pnp));
+            if (o != null) return o;
+        }
+        _glassCodes = Displays.GlassesPnpCodes(); // WMI: lento, só quando o código ainda não é conhecido
+        return outs.FirstOrDefault(x => _glassCodes.Contains(x.Pnp));
+    }
+
+    // ---------- telas virtuais ----------
+
+    void CreateScreens()
+    {
+        _vCount = ScreenModes.Count(_cfg.Mode);
+        Log.Write($"criando as telas ({ScreenModes.Name(_cfg.Mode)})");
+        var st = ParsecVdd.QueryStatus();
+        if (st != VddStatus.Ok) throw new InvalidOperationException(ParsecVdd.StatusText(st));
+
+        var glass = FindGlassesOutput() ?? throw new InvalidOperationException("O monitor do óculos não apareceu no Windows.");
+        _glassLuid = glass.AdapterLuid;
+
+        _prior = DisplayState.Capture();
+        _prior.SaveTo(DisplayState.DefaultPath); // antes de qualquer mudança
+
+        int stale = StaleDisplays.CountPresent();
+        if (stale > 0)
+        {
+            Log.Write($"esperando {stale} tela(s) virtual(is) da execução anterior sumir(em)");
+            stale = StaleDisplays.WaitGone(StaleDisplays.CountPresent, Thread.Sleep, timeoutMs: 15_000, stepMs: 500);
+            if (stale > 0) Log.Write($"ainda há {stale} tela(s) virtual(is) de outro programa; seguindo");
+        }
+
+        var before = Outputs.List().Select(o => o.DeviceName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _vdd = ParsecVdd.Open();
+        _vdd.SetRenderAdapter(_glassLuid);
+        _keep = new VddKeepAlive(_vdd);
+        for (int i = 0; i < VirtualCount; i++)
+        {
+            int idx = _vdd.AddDisplay();
+            Log.Write($"tela virtual pedida: índice {idx}");
+            if (idx >= 0) _vIdx.Add(idx);
+            Thread.Sleep(700); // dá tempo de o Windows ligar uma antes da próxima
+        }
+
+        var end = Environment.TickCount64 + 10_000;
+        List<OutputRef> news;
+        long nextExtend = 0;
+        do
+        {
+            Thread.Sleep(300);
+            // tela nova pode entrar duplicada (não aparece como saída própria): manda estender de novo
+            if (Environment.TickCount64 >= nextExtend) { Displays.ExtendAll(); nextExtend = Environment.TickCount64 + 1500; }
+            news = Outputs.List().Where(o => !before.Contains(o.DeviceName)).ToList();
+            Log.Write($"telas virtuais no Windows: {news.Count}");
+        } while (news.Count < VirtualCount && Environment.TickCount64 < end);
+        if (news.Count < VirtualCount) throw new InvalidOperationException($"Só {news.Count} de {VirtualCount} telas virtuais apareceram no Windows.");
+        var wrong = news.FirstOrDefault(o => o.AdapterLuid != _glassLuid);
+        if (wrong != null) throw new InvalidOperationException($"A tela virtual ficou na placa '{wrong.AdapterName}', não na do óculos.");
+
+        // o Windows pode ter passado a duplicar o notebook no óculos: estende tudo e confere de novo
+        Displays.ExtendAll();
+        Thread.Sleep(1500);
+        glass = FindGlassesOutput() ?? throw new InvalidOperationException("O óculos sumiu como tela própria depois de criar as telas virtuais.");
+        news = Outputs.List().Where(o => !before.Contains(o.DeviceName)).ToList();
+
+        _vNames = news.OrderBy(o => o.DeviceName.Length).ThenBy(o => o.DeviceName, StringComparer.OrdinalIgnoreCase)
+                      .Take(VirtualCount).Select(o => o.DeviceName).ToList();
+        var res = ScreenModes.Resolution(_cfg.Mode);
+        foreach (var v in _vNames)
+            if (Displays.SetResolution(v, res.Width, res.Height) != 0) Log.Write($"o Windows recusou {res.Width}x{res.Height} em {v}");
+        if (res.Width != 1920) Thread.Sleep(1000);
+        foreach (var v in _vNames) // o Windows põe 150% na tela larga: no óculos tudo fica enorme e borrado
+            if (!DpiScale.SetTo100(v)) Log.Write($"não consegui pôr {v} em 100%");
+            else Log.Write($"{v}: {res.Width}x{res.Height}, escala {DpiScale.Get(v)}%");
+        Arrange(glass.DeviceName);
+        _justCreated = true;
+        Message?.Invoke(_cfg.Mode switch
+        {
+            ScreenMode.Uma => "Uma tela criada. Ela é a principal enquanto o óculos estiver em uso.",
+            ScreenMode.Larga => "Tela larga criada. Ela é a principal enquanto o óculos estiver em uso.",
+            ScreenMode.Duas => "Duas telas criadas. A da direita é a principal enquanto o óculos estiver em uso.",
+            _ => "Três telas criadas. A do centro é a principal enquanto o óculos estiver em uso.",
+        });
+    }
+
+    void GlassesToCorner(string glassDevice)
+    {
+        var outs = Outputs.List();
+        var virt = outs.Where(o => _vNames.Contains(o.DeviceName, StringComparer.OrdinalIgnoreCase)).Select(o => o.Desktop).ToList();
+        if (virt.Count == 0) return;
+        var corner = MonitorArrangement.GlassesCorner(virt);
+        var g = outs.FirstOrDefault(o => o.DeviceName.Equals(glassDevice, StringComparison.OrdinalIgnoreCase));
+        if (g == null || g.Desktop.Location == corner) return;
+        DisplayState.Apply(new Dictionary<string, Point> { [glassDevice] = corner }, _vNames[VirtualCount / 2]);
+    }
+
+    void Arrange(string glassDevice)
+    {
+        var now = DisplayState.Capture().Monitors;
+        var pref = _cfg.Posicoes?.ToDictionary(p => p.Key, p => new Point(p.Value[0], p.Value[1]), StringComparer.OrdinalIgnoreCase);
+        if (!DisplayState.Apply(MonitorArrangement.Plan(now, _vNames, glassDevice, pref), _vNames[VirtualCount / 2]))
+            throw new InvalidOperationException("O Windows recusou o arranjo das telas.");
+    }
+
+    void RemoveScreens()
+    {
+        Log.Write("removendo as telas");
+        if (_vdd != null)
+        {
+            _keep?.Dispose(); _keep = null;
+            foreach (var i in _vIdx) { try { _vdd.RemoveDisplay(i); } catch { } }
+            _vIdx.Clear();
+            _vdd.Dispose(); _vdd = null;
+            var end = Environment.TickCount64 + 10_000; // espera o Windows tirar as telas virtuais
+            while (Environment.TickCount64 < end &&
+                   Outputs.List().Any(o => _vNames.Contains(o.DeviceName, StringComparer.OrdinalIgnoreCase))) Thread.Sleep(300);
+            Thread.Sleep(500);
+        }
+        _vNames.Clear();
+        if (_prior != null)
+        {
+            bool ok = _prior.Restore() || _prior.Restore(); // confere e tenta mais uma vez
+            _prior = null;
+            if (!ok)
+            {
+                Message?.Invoke("Não consegui deixar os monitores exatamente como antes. Na próxima vez que abrir, o AirScreens tenta de novo.");
+                return; // mantém o arquivo para a próxima abertura
+            }
+        }
+        try { File.Delete(DisplayState.DefaultPath); } catch { }
+    }
+
+    // ---------- desenho ----------
+
+    void StartRendering()
+    {
+        Log.Write("começando o desenho");
+        var glass = FindGlassesOutput() ?? throw new InvalidOperationException("O monitor do óculos não apareceu no Windows.");
+        _glassDev = glass.DeviceName;
+        GlassesToCorner(_glassDev); // o Windows pode ter mudado o óculos de lugar; o resto fica como o usuário deixou
+        glass = Outputs.List().First(o => o.DeviceName.Equals(_glassDev, StringComparison.OrdinalIgnoreCase));
+
+        // taxa máxima no óculos, só nesta sessão
+        _rateBefore = Displays.Current(_glassDev).dmDisplayFrequency;
+        int max = Displays.RatesAtCurrentResolution(_glassDev).DefaultIfEmpty(60).Max();
+        if (max != _rateBefore && Displays.SetRate(_glassDev, max) == 0) Thread.Sleep(1000);
+
+        // sensor (pode levar um instante para aparecer depois que o óculos volta ao rosto)
+        var end = Environment.TickCount64 + 3000;
+        while ((_imu = AirImu.Find(out _)) == null && Environment.TickCount64 < end) Thread.Sleep(200);
+        if (_imu == null) throw new InvalidOperationException("O sensor do óculos não respondeu.");
+        _tracker.ResetCalibration();
+        if (_cfg.ViesGiro is { Length: 3 } vg && _tracker.Bias == System.Numerics.Vector3.Zero)
+            _tracker.StartBias(new System.Numerics.Vector3(vg[0], vg[1], vg[2]) * (MathF.PI / 180f));
+        _imu.Sample += _tracker.OnSample;
+        _imu.Start();
+
+        // janela sem borda cobrindo o óculos
+        var gr = glass.Desktop;
+        _form = new Form
+        {
+            FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual, Bounds = gr,
+            TopMost = true, BackColor = Color.Black, Text = "AirScreens", ShowInTaskbar = false,
+        };
+        _form.Show();
+
+        if (!Outputs.TryOpen(_glassDev, out var adapter, out var gOut)) throw new InvalidOperationException("Não abri a saída de vídeo do óculos.");
+        gOut.Dispose();
+        _renderer = new Renderer(adapter, _form.Handle, gr.Width, gr.Height) { DistanceM = _cfg.Distance };
+        _renderer.SnapshotSaved += (path, ex) =>
+        {
+            Log.Write(ex == null ? "foto do óculos: " + path : "foto do óculos falhou: " + ex.Message);
+            _form?.BeginInvoke(() => Message?.Invoke(ex == null ? "Foto do óculos salva em " + path : "Não consegui salvar a foto: " + ex.Message));
+        };
+
+        // as três telas virtuais, da esquerda para a direita
+        var vOuts = Outputs.List().Where(o => _vNames.Contains(o.DeviceName, StringComparer.OrdinalIgnoreCase))
+                                  .OrderBy(o => o.Desktop.X).ToList();
+        var panels = new List<Panel>();
+        foreach (var v in vOuts)
+        {
+            if (!Outputs.TryOpen(v.DeviceName, out var ad, out var o)) continue;
+            ad.Dispose();
+            var p = new Panel { Name = v.DeviceName };
+            if (!_renderer.TryAddCapture(o, p, out var err)) throw new InvalidOperationException($"Não consegui copiar a tela {v.DeviceName}: {err}");
+            o.Dispose();
+            panels.Add(p);
+            _renderer.Panels.Add(p);
+        }
+        _arcRects = vOuts.Select(o => o.Desktop).ToList();
+        _arcPanels = panels;
+        ApplyArcSettings();
+
+        // mouse e janelas fora da tela do óculos
+        var allowed = vOuts.Select(o => o.Desktop).ToList();
+        if (allowed.Count == 0) throw new InvalidOperationException("As telas virtuais não estão no Windows.");
+        _mouseGuard = new MouseGuard(gr, pt => MouseGuard.ClampOut(pt, gr, allowed));
+        var glassMon = HotKeys.MonitorFromPoint(new Point(gr.Left + gr.Width / 2, gr.Top + gr.Height / 2), 0);
+        _winGuard = new WindowGuard(glassMon, allowed[allowed.Count / 2], _form.Handle);
+
+        _layoutKey = LayoutKey(Outputs.List());
+        _renderFailed = false;
+        _renderer.StartCapture();
+        _rendering = true;
+        var r = _renderer;
+        _rt = new Thread(() =>
+        {
+            while (_rendering)
+            {
+                r.CursorPos = Cursor.Position;
+                try { r.Render(_tracker.HeadRotation()); }
+                catch { _rendering = false; _renderFailed = true; }
+            }
+        }) { IsBackground = true, Priority = ThreadPriority.Highest, Name = "Render" };
+        _rt.Start();
+    }
+
+    void StopRendering()
+    {
+        _rendering = false;
+        _rt?.Join(2000); _rt = null;
+        _mouseGuard?.Dispose(); _mouseGuard = null;
+        _winGuard?.Dispose(); _winGuard = null;
+        _renderer?.Dispose(); _renderer = null;
+        _form?.Close(); _form?.Dispose(); _form = null;
+        if (_imu != null) { _imu.Sample -= _tracker.OnSample; _imu.Dispose(); _imu = null; }
+        // se o óculos ainda está ligado (saída pelo menu), volta a taxa de antes
+        if (_glassDev != null && _rateBefore > 0 && Displays.Current(_glassDev).dmDisplayFrequency is int hz && hz > 0 && hz != _rateBefore)
+            Displays.SetRate(_glassDev, _rateBefore);
+    }
+
+    // ---------- atalhos ----------
+
+    public void Recenter() => _tracker.Recenter();
+
+    List<Rectangle> _arcRects = new();
+    List<Panel> _arcPanels = new();
+
+    ArcSettings CurrentArc => new() { WidthDeg = _cfg.TamanhoGraus, GapDeg = _cfg.EspacoGraus, HeightDeg = _cfg.AlturaGraus, CurvaturePct = _cfg.CurvaturaPct };
+    public ArcSettings Arc => CurrentArc;
+    public ScreenMode Mode => _cfg.Mode;
+
+    void ApplyArcSettings()
+    {
+        var s = CurrentArc;
+        var arc = new ScreenArc(_arcRects, s, _cfg.Distance);
+        _renderer?.ApplyArc(arc, _arcPanels);
+    }
+
+    /// <summary>Muda o tamanho das telas ou o espaço entre elas, na hora, e guarda para as próximas vezes.</summary>
+    /// <summary>Troca 1/2/3 telas ou tela larga: remove e cria de novo as telas virtuais (leva uns 15 s).</summary>
+    public void ChangeMode(ScreenMode m)
+    {
+        if (m == _cfg.Mode) return;
+        _cfg.Modo = m.ToString();
+        Program.SaveCfg(_cfg);
+        Log.Write("modo escolhido: " + ScreenModes.Name(m));
+        if (_vNames.Count == 0) { Status = $"{ScreenModes.Name(m)}: vale quando o óculos estiver no rosto."; return; }
+        bool wasActive = _session.State == SessionState.Ativo;
+        Guard(() =>
+        {
+            StopRendering();
+            RemoveScreens();
+            CreateScreens();
+            if (wasActive) StartRenderingOrRetry();
+        });
+    }
+
+    /// <summary>Foto do que o óculos está mostrando, em Imagens\AirScreens.</summary>
+    public void Snapshot()
+    {
+        if (_renderer == null) { Message?.Invoke("Ponha o óculos: a foto é do que ele está mostrando."); return; }
+        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "AirScreens");
+        _renderer.RequestSnapshot(Path.Combine(dir, $"oculos-{DateTime.Now:yyyyMMdd-HHmmss}.png"));
+    }
+
+    public void ChangeArc(Func<ArcSettings, ArcSettings> change)
+    {
+        var s = change(CurrentArc).Clamped();
+        _cfg.TamanhoGraus = s.WidthDeg;
+        _cfg.EspacoGraus = s.GapDeg;
+        _cfg.AlturaGraus = s.HeightDeg;
+        _cfg.CurvaturaPct = s.CurvaturePct;
+        Program.SaveCfg(_cfg);
+        ApplyArcSettings();
+        Status = $"Telas: tamanho {s.WidthDeg:0.#}°, espaço {s.GapDeg:0.#}°.";
+    }
+
+    /// <summary>Leva o ponteiro para o meio da tela que você está olhando.</summary>
+    public void PointerToLooked()
+    {
+        var r = _renderer;
+        if (r == null) return;
+        var yaw = _tracker.AnglesDeg().yaw;
+        var p = r.Panels.Where(x => x.Mode == 0).MinBy(x => MathF.Abs(x.YawDeg - yaw));
+        if (p != null) Cursor.Position = new Point(p.Desktop.Left + p.Desktop.Width / 2, p.Desktop.Top + p.Desktop.Height / 2);
+    }
+
+    /// <summary>Desfaz tudo: para o desenho, remove as telas e restaura os monitores.</summary>
+    public void Dispose()
+    {
+        _timer.Stop();
+        _timer.Dispose();
+        try { StopRendering(); } catch { }
+        try { RemoveScreens(); } catch { }
+    }
+}

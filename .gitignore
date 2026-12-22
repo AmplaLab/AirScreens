@@ -1,0 +1,7 @@
+bin/
+obj/
+*.log
+publish/
+.superpowers/
+publish-instalador/
+installer/Output/
