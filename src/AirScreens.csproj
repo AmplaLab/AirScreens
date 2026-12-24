@@ -11,6 +11,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <RootNamespace>AirScreens</RootNamespace>
     <AssemblyName>AirScreens</AssemblyName>
+    <Version>1.3.1</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="HidSharp" Version="2.1.0" />

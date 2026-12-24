@@ -5,7 +5,7 @@
 O Nebula para Windows foi descontinuado e o Air 2 virou "só uma tela a mais" no computador. O AirScreens cria até três
 monitores de verdade no Windows e desenha eles no óculos, parados no ar: você vira a cabeça e vê a outra tela.
 
-> Projeto independente, sem ligação com a XREAL. Testado só com o **XREAL Air 2** num notebook com Windows 11.
+> Projeto independente, sem ligação com a XREAL. Testado só com o **XREAL Air 2**, num notebook com Windows 11 e num **ROG Xbox Ally**.
 
 ## O que faz
 
@@ -19,7 +19,7 @@ monitores de verdade no Windows e desenha eles no óculos, parados no ar: você 
 - Óculos fora do rosto: as telas esperam **2 minutos**; depois saem e as janelas voltam para as telas normais.
 - O arranjo dos monitores do Windows é guardado e **sempre restaurado** ao sair, mesmo se o programa cair.
 - **Foto do óculos** (Ctrl+Alt+P) em Imagens\AirScreens: o que o olho vê e todas as telas de frente.
-- Atalhos no **controle** (ROG Ally ou controle de Xbox): segure View + Menu e aperte A, B ou o direcional.
+- Atalhos no **controle** (ROG Ally ou controle de Xbox): segure View + Menu e aperte um botão; todas as funções estão no controle.
 
 ## Instalar
 
@@ -31,14 +31,22 @@ monitores de verdade no Windows e desenha eles no óculos, parados no ar: você 
 
 ## Atalhos
 
-| Teclado | Controle (segurando View + Menu) | O que faz |
+No ROG Ally (modo Gamepad), dois toques em um botão de trás (M1/M2) recentralizam. Para os outros atalhos, dê um toque no
+botão de trás, solte e aperte o botão da tabela em até 3 segundos. Nos ajustes (tamanho, distância, altura, curvatura e modo) um toque atrás vale
+para vários apertos seguidos.
+
+| Teclado | Controle (segurando View + Menu, ou depois de um toque atrás) | O que faz |
 |---|---|---|
 | Ctrl+Alt+0 | A | recentralizar |
 | Ctrl+Alt+M | B | levar o mouse para a tela que você está olhando |
 | Ctrl+Alt+↑ / ↓ | ↑ / ↓ | telas maiores / menores |
 | Ctrl+Alt+→ / ← | → / ← | afastar / juntar as telas |
-| Ctrl+Alt+P | | foto do óculos |
-| Ctrl+Alt+Q | | sair |
+| Ctrl+Alt+P | Y | foto do óculos |
+| Ctrl+Alt+Q | apertar o analógico direito | sair |
+| | X | usar só o óculos (liga / desliga) |
+| | RB / LB | próximo modo / modo anterior |
+| | RT / LT | telas mais altas / mais baixas |
+| | apertar o analógico esquerdo | curvatura |
 
 Dois cliques no ícone perto do relógio abrem as **configurações**.
 

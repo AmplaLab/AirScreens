@@ -11,13 +11,15 @@ public sealed class SettingsForm : Form
         "Teclado:\n" +
         "Ctrl+Alt+0  recentralizar\nCtrl+Alt+M  mouse na tela olhada\nCtrl+Alt+↑ / ↓  telas mais perto / mais longe\n" +
         "Ctrl+Alt+→ / ←  afastar / juntar\nCtrl+Alt+P  foto do que o óculos mostra\nCtrl+Alt+Q  sair\n\n" +
-        "Controle (ROG Ally no modo de jogo, ou outro controle de Xbox): segure View + Menu (os dois botões pequenos do meio) e aperte:\n" +
-        "A  recentralizar\nB  mouse na tela olhada\n↑ / ↓  telas mais perto / mais longe\n→ / ←  afastar / juntar",
+        "ROG Ally (modo Gamepad): dois toques no botão de trás recentralizam. Para o resto, dê um toque no botão de trás, solte e aperte (nos ajustes, pode apertar várias vezes seguidas):\n(em outro controle de Xbox, segure View + Menu e aperte)\n" +
+        "A  recentralizar\nB  mouse na tela olhada\n↑ / ↓  telas mais perto / mais longe\n→ / ←  afastar / juntar\nRT / LT  telas mais altas / mais baixas\nRB / LB  próximo modo / modo anterior (1, 2, 3 telas, tela larga)\n" +
+        "Apertar o analógico esquerdo  curvatura\nX  usar só o óculos (liga / desliga)\nY  foto do óculos\nApertar o analógico direito  sair",
         "Keyboard:\n" +
         "Ctrl+Alt+0  recenter\nCtrl+Alt+M  mouse to the screen you look at\nCtrl+Alt+↑ / ↓  screens closer / farther\n" +
         "Ctrl+Alt+→ / ←  spread apart / bring together\nCtrl+Alt+P  snapshot of what the glasses show\nCtrl+Alt+Q  exit\n\n" +
-        "Controller (ROG Ally in gamepad mode, or any Xbox controller): hold View + Menu (the two small middle buttons) and press:\n" +
-        "A  recenter\nB  mouse to the screen you look at\n↑ / ↓  screens closer / farther\n→ / ←  spread apart / bring together");
+        "ROG Ally (Gamepad mode): tap the back button twice to recenter. For the rest, tap the back button, let go and press (adjustments can be pressed several times in a row):\n(on any other Xbox controller, hold View + Menu and press)\n" +
+        "A  recenter\nB  mouse to the screen you look at\n↑ / ↓  screens closer / farther\n→ / ←  spread apart / bring together\nRT / LT  screens higher / lower\nRB / LB  next / previous mode (1, 2, 3 screens, ultrawide)\n" +
+        "Left stick click  curvature\nX  glasses only (on / off)\nY  snapshot\nRight stick click  exit");
 
     readonly SessionRunner _runner;
     readonly Label _status = new() { AutoSize = false, Height = 22, Dock = DockStyle.Top, TextAlign = ContentAlignment.MiddleLeft };
@@ -27,7 +29,7 @@ public sealed class SettingsForm : Form
     readonly Label _sizeV = Val(), _gapV = Val(), _heightV = Val(), _curveV = Val();
     readonly CheckBox _startup = new() { Text = L.T("Iniciar com o Windows", "Start with Windows"), AutoSize = true };
     readonly ComboBox _lang = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
-    readonly CheckBox _only = new() { Text = L.T("Usar só o óculos (apaga as outras telas enquanto ele está em uso)", "Glasses only (turns the other screens off while you wear them)"), AutoSize = true };
+    readonly CheckBox _only = new() { Text = L.T("Usar só o óculos (apaga as outras telas durante o uso)", "Glasses only (turns the other screens off while in use)"), AutoSize = true };
     readonly System.Windows.Forms.Timer _sync = new() { Interval = 500 };
     bool _loading;
 
@@ -38,7 +40,7 @@ public sealed class SettingsForm : Form
         Font = new Font("Segoe UI", 10f);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(520, 644);
+        ClientSize = new Size(520, 684);
         Padding = new Padding(16);
         Icon = AppIcon.Get(32);
 
@@ -58,7 +60,7 @@ public sealed class SettingsForm : Form
         var sliders = new TableLayoutPanel { Dock = DockStyle.Top, Height = 200, ColumnCount = 3, RowCount = 4 };
         sliders.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
         sliders.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        sliders.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 56));
+        sliders.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 70));
         AddRow(sliders, 0, L.T("Tamanho (zoom)", "Size (zoom)"), _size, _sizeV);
         AddRow(sliders, 1, L.T("Espaço entre telas", "Gap between screens"), _gap, _gapV);
         AddRow(sliders, 2, L.T("Altura", "Height"), _height, _heightV);
@@ -66,11 +68,12 @@ public sealed class SettingsForm : Form
         _curve.LargeChange = 10;
         foreach (var b in new[] { _size, _gap, _height, _curve }) b.ValueChanged += (_, _) => { if (!_loading) OnSliders(); };
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, WrapContents = false };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 84 };
         buttons.Controls.Add(Btn(L.T("Recentralizar", "Recenter"), () => _runner.Recenter()));
         buttons.Controls.Add(Btn(L.T("Voltar ao padrão", "Reset"), () => { _runner.ChangeArc(_ => new ArcSettings()); LoadValues(); }));
         buttons.Controls.Add(Btn(L.T("Foto do óculos", "Snapshot"), () => _runner.Snapshot()));
         buttons.Controls.Add(Btn(L.T("Atalhos", "Shortcuts"), () => MessageBox.Show(this, ShortcutsText, L.T("AirScreens — atalhos", "AirScreens — shortcuts"), MessageBoxButtons.OK, MessageBoxIcon.Information)));
+        buttons.Controls.Add(Btn(L.T("Sobre", "About"), () => About.Show(this)));
 
         _startup.Checked = startupOn();
         _startup.CheckedChanged += (_, _) => { if (!_loading) { toggleStartup(); _startup.Checked = startupOn(); } };
@@ -152,7 +155,7 @@ public sealed class SettingsForm : Form
     static Label Caption(string t) => new() { Text = t, Dock = DockStyle.Top, Height = 26, ForeColor = SystemColors.GrayText };
     static Button Btn(string t, Action a)
     {
-        var b = new Button { Text = t, AutoSize = true, Height = 34, Margin = new Padding(0, 0, 8, 0), Padding = new Padding(8, 0, 8, 0) };
+        var b = new Button { Text = t, AutoSize = true, Height = 34, Margin = new Padding(0, 0, 8, 6), Padding = new Padding(8, 0, 8, 0) };
         b.Click += (_, _) => a();
         return b;
     }

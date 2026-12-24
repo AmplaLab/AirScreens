@@ -9,6 +9,8 @@ public sealed class TrayApp : ApplicationContext
     readonly HotKeys _hk;
     ToolStripMenuItem _startup;
     readonly System.Windows.Forms.Timer _status;
+    readonly RearButton _rear = new();
+    readonly RearListener _rearListener;
     bool _exiting;
 
     static string StartupLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "AirScreens.lnk");
@@ -44,15 +46,38 @@ public sealed class TrayApp : ApplicationContext
         }));
 
         // controle (ROG Ally ou outro XInput): segurar View + Menu e apertar A, B ou o direcional
+        _rearListener = new RearListener(_rear);
         var chords = new GamepadChords();
+        var picker = new ModePicker();
+        bool rearBefore = false;
         var pad = new System.Windows.Forms.Timer { Interval = 33 };
         pad.Tick += (_, _) =>
         {
             try
             {
-                foreach (var act in chords.Update(XInput.Buttons()))
+                if (_exiting) return;
+                bool rear = _rear.Active(Environment.TickCount64);
+                if (rear && !rearBefore) Log.Write("botão de trás: atalho armado");
+                rearBefore = rear;
+                var acts = chords.Update(XInput.Buttons(), rear).ToList();
+                if (rear) foreach (var a in acts) _rear.Used(a, Environment.TickCount64);
+                if (_rear.Take() is PadAction own) acts.Add(own);
+                foreach (var act in acts)
+                {
+                    Log.Write("controle: " + act);
                     switch (act)
                     {
+                        case PadAction.OnlyGlasses:
+                            _runner.OnlyGlasses = !_runner.OnlyGlasses;
+                            Balloon(_runner.OnlyGlasses ? L.T("Só o óculos: ligado.", "Glasses only: on.") : L.T("Só o óculos: desligado.", "Glasses only: off."), ToolTipIcon.Info);
+                            break;
+                        case PadAction.Snapshot: _runner.Snapshot(); break;
+                        case PadAction.PreviousMode: picker.Press(-1, _runner.Mode, Environment.TickCount64); break;
+                        case PadAction.NextMode: picker.Press(+1, _runner.Mode, Environment.TickCount64); break;
+                        case PadAction.Lower: _runner.ChangeArc(x => x.Lower()); break;
+                        case PadAction.Higher: _runner.ChangeArc(x => x.Higher()); break;
+                        case PadAction.Curve: _runner.ChangeArc(x => x.NextCurve()); break;
+                        case PadAction.Exit: Exit(); return;
                         case PadAction.Recenter: _runner.Recenter(); break;
                         case PadAction.PointerToLooked: _runner.PointerToLooked(); break;
                         case PadAction.Bigger: _runner.ChangeArc(x => x.Bigger()); break;
@@ -60,6 +85,8 @@ public sealed class TrayApp : ApplicationContext
                         case PadAction.Apart: _runner.ChangeArc(x => x.Apart()); break;
                         case PadAction.Together: _runner.ChangeArc(x => x.Together()); break;
                     }
+                }
+                if (picker.Due(Environment.TickCount64) is ScreenMode mode) _runner.ChangeMode(mode);
             }
             catch (Exception ex) { Log.Write("controle: " + ex.Message); }
         };
@@ -102,6 +129,7 @@ public sealed class TrayApp : ApplicationContext
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(L.T("Atalhos…", "Shortcuts…"), null, (_, _) => MessageBox.Show(SettingsForm.ShortcutsText,
             L.T("AirScreens — atalhos", "AirScreens — shortcuts"), MessageBoxButtons.OK, MessageBoxIcon.Information));
+        menu.Items.Add(L.T("Sobre…", "About…"), null, (_, _) => About.Show());
         menu.Items.Add(L.T("Sair (Ctrl+Alt+Q)", "Exit (Ctrl+Alt+Q)"), null, (_, _) => Exit());
         var old = _icon.ContextMenuStrip;
         _icon.ContextMenuStrip = menu;
@@ -173,6 +201,7 @@ public sealed class TrayApp : ApplicationContext
         Microsoft.Win32.SystemEvents.SessionEnding -= OnSessionEnding;
         _status.Stop();
         _hk.Dispose();
+        _rearListener.Dispose();
         _runner.Dispose(); // para o desenho, remove as telas, restaura monitores e taxa
         _icon.Visible = false;
         _icon.Dispose();

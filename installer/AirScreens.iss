@@ -3,7 +3,8 @@
 ;        ISCC.exe installer\AirScreens.iss
 
 #define MyAppName "AirScreens"
-#define MyAppVersion "1.2.0"
+; a versão é a do programa publicado (Version no AirScreens.csproj)
+#define MyAppVersion GetStringFileInfo("..\publish-instalador\AirScreens.exe", "ProductVersion")
 #define ParsecUrl "https://builds.parsec.app/vdd/parsec-vdd-0.45.0.0.exe"
 #define ParsecSha256 "e23332448fdaf5aa017cb308db5ef6855fac526a7ded05d80c039404126d5362"
 

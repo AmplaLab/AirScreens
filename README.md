@@ -5,7 +5,7 @@
 Nebula for Windows was discontinued, and on a PC the Air 2 became "just one more monitor". AirScreens creates up to
 three real Windows monitors and draws them in the glasses, fixed in space: turn your head to look at the next screen.
 
-> Independent project, not affiliated with XREAL. Tested only with the **XREAL Air 2** on a Windows 11 laptop.
+> Independent project, not affiliated with XREAL. Tested only with the **XREAL Air 2**, on a Windows 11 laptop and on a **ROG Xbox Ally**.
 
 ## Features
 
@@ -18,7 +18,7 @@ three real Windows monitors and draws them in the glasses, fixed in space: turn 
 - Glasses off your face: the screens wait **2 minutes**, then go away and your windows return to the normal screens.
 - The Windows display layout is saved and **always restored** on exit, even after a crash.
 - **Glasses snapshot** (Ctrl+Alt+P) in Pictures\AirScreens: what your eye sees, plus every screen from the front.
-- **Controller** shortcuts (ROG Ally or any Xbox controller): hold View + Menu and press A, B or the d-pad.
+- **Controller** shortcuts (ROG Ally or any Xbox controller): hold View + Menu and press a button; every function is on the controller.
 - **English and Portuguese**: follows the Windows language; you can switch in the settings window.
 
 ## Install
@@ -32,14 +32,22 @@ three real Windows monitors and draws them in the glasses, fixed in space: turn 
 
 ## Shortcuts
 
-| Keyboard | Controller (holding View + Menu) | Action |
+On the ROG Ally (Gamepad mode), tapping a back button (M1/M2) twice recenters. For the other shortcuts, tap the back button,
+let go and press the button from the table within 3 seconds. For adjustments (size, gap, height, curvature and mode) one tap is enough
+for several presses in a row.
+
+| Keyboard | Controller (holding View + Menu, or after a back button tap) | Action |
 |---|---|---|
 | Ctrl+Alt+0 | A | recenter |
 | Ctrl+Alt+M | B | move the mouse to the screen you are looking at |
 | Ctrl+Alt+↑ / ↓ | ↑ / ↓ | bigger / smaller screens |
 | Ctrl+Alt+→ / ← | → / ← | spread apart / bring together |
-| Ctrl+Alt+P | | glasses snapshot |
-| Ctrl+Alt+Q | | exit |
+| Ctrl+Alt+P | Y | glasses snapshot |
+| Ctrl+Alt+Q | right stick click | exit |
+| | X | glasses only (on / off) |
+| | RB / LB | next / previous mode |
+| | RT / LT | screens higher / lower |
+| | left stick click | curvature |
 
 Double-click the tray icon to open the **settings**.
 

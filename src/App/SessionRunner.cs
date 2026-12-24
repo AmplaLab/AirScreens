@@ -56,12 +56,7 @@ public sealed class SessionRunner : IDisposable
         _session.StopRendering += () => Guard(() =>
         {
             StopRendering();
-            if (_turnedOff.Count > 0 && !_onlyGuard.Lost(Environment.TickCount64))
-            {
-                Log.Write("só o óculos: o óculos caiu duas vezes logo depois de apagar as telas; parei de apagar");
-                Message?.Invoke(L.T("Apagar as outras telas está derrubando o óculos neste computador. Deixei as telas ligadas.", "Turning the other screens off is dropping the glasses on this computer. The screens stay on."));
-            }
-            TurnOthersOn(); // tirou o óculos: as outras telas voltam na hora
+            GlassesLost();
             _keptOnByUser.Clear();
         });
         _session.RemoveScreens += () => Guard(() =>
@@ -93,12 +88,27 @@ public sealed class SessionRunner : IDisposable
 
     // ---------- presença do óculos ----------
 
+    /// <summary>O óculos caiu: religa as outras telas e, se caiu duas vezes logo depois de apagá-las, para de apagar.</summary>
+    void GlassesLost()
+    {
+        if (_turnedOff.Count > 0 && !_onlyGuard.Lost(Environment.TickCount64))
+        {
+            Log.Write("só o óculos: o óculos caiu duas vezes logo depois de apagar as telas; parei de apagar");
+            Message?.Invoke(L.T("Apagar as outras telas está derrubando o óculos neste computador. Deixei as telas ligadas.", "Turning the other screens off is dropping the glasses on this computer. The screens stay on."));
+        }
+        TurnOthersOn();
+    }
+
     void Poll()
     {
         if (_broken) return;
         Guard(() =>
         {
-            _session.GlassesPresent(GlassesPresent());
+            bool present = GlassesPresent();
+            if (!present && _session.State == SessionState.Ativo && _turnedOff.Count > 0
+                && _onlyGuard.Settling(Environment.TickCount64, sensorOnUsb: _presence == NoOutput))
+                return; // o Windows ainda está rearrumando as telas: não mexe em nada até acabar o prazo
+            _session.GlassesPresent(present);
             _session.Tick();
             Watch();
             LogBias();
@@ -125,7 +135,9 @@ public sealed class SessionRunner : IDisposable
         {
             Log.Write("desenho não começou: " + ex);
             try { StopRendering(); } catch { }
-            if (first) throw; // na primeira vez, falha = erro de verdade
+            bool dropped = _turnedOff.Count > 0 && FindGlassesOutput() == null;
+            if (dropped) GlassesLost(); // não deixa o usuário sem tela nenhuma
+            if (first && !dropped) throw; // na primeira vez, falha = erro de verdade
             Message?.Invoke(L.T("O óculos voltou mas o desenho não começou (", "The glasses are back but drawing did not start (") + ex.Message + L.T("). Tentando de novo.", "). Trying again."));
             _session.RenderingFailed();
         }
@@ -207,11 +219,12 @@ public sealed class SessionRunner : IDisposable
     {
         bool hid = DeviceList.Local.GetHidDevices(AirImu.VendorId)
             .Any(d => d.ProductID == 0x0428 && d.DevicePath.Contains("mi_03", StringComparison.OrdinalIgnoreCase));
-        var why = !hid ? "sem o sensor no USB" : FindGlassesOutput() == null ? "sem a tela do óculos no Windows" : "presente";
+        var why = !hid ? "sem o sensor no USB" : FindGlassesOutput() == null ? NoOutput : "presente";
         if (why != _presence) { Log.Write("óculos: " + why); _presence = why; }
         return why == "presente";
     }
     string _presence = "";
+    const string NoOutput = "sem a tela do óculos no Windows";
 
     OutputRef? FindGlassesOutput()
     {
@@ -335,10 +348,35 @@ public sealed class SessionRunner : IDisposable
         if (names.Count == 0) return;
         foreach (var n in names) Log.Write($"só o óculos: vou apagar {n} (placa {Displays.AdapterName(n)}, monitor {Displays.MonitorPnp(n)}); óculos = {_glassDev}");
         foreach (var m in now.Where(m => names.Contains(m.DeviceName, StringComparer.OrdinalIgnoreCase))) _turnedOff[m.DeviceName] = m.Bounds;
-        bool ok = Displays.Detach(names);
+        int code = DisplayPaths.Remove(names);
+        if (code != 0) Log.Write($"só o óculos: o Windows recusou apagar pelo caminho (código {code}); usando o jeito antigo");
+        bool ok = code == 0 || Displays.Detach(names);
         Log.Write($"só o óculos: apaguei {string.Join(", ", names)} ({(ok ? "ok" : "o Windows recusou")})");
         _onlyGuard.TurnedOff(Environment.TickCount64);
         Thread.Sleep(800);
+        Log.Write("só o óculos: telas agora: " + Displays.Map());
+        KeepGlassesOn(now.FirstOrDefault(m => m.DeviceName.Equals(_glassDev, StringComparison.OrdinalIgnoreCase))?.Bounds);
+    }
+
+    /// <summary>
+    /// No ROG Ally o Windows desliga também o óculos quando a tela do aparelho apaga, e ele só volta quando ela acende
+    /// (registro de 24/12/2026). Religa só o óculos; se não der, devolve as outras telas para ninguém ficar no escuro.
+    /// </summary>
+    void KeepGlassesOn(Rectangle? bounds)
+    {
+        if (_glassDev == null || bounds is not { Width: > 0 } r || FindGlassesOutput() != null) return;
+        bool back = Retry.Until(i =>
+        {
+            Log.Write($"só o óculos: {_glassDev} sumiu junto (na área de trabalho: {Displays.IsAttached(_glassDev)}, monitor ligado: {Displays.HasMonitor(_glassDev)})");
+            int code = Displays.AttachOnly(_glassDev, r);
+            Thread.Sleep(700);
+            // voltar com a tela do aparelho acesa não serve: conta como falha
+            bool ok = FindGlassesOutput() != null && !_turnedOff.Keys.Any(Displays.IsAttached);
+            Log.Write($"só o óculos: religar o óculos, tentativa {i + 1}: código {code}, {(ok ? "voltou" : "não voltou sozinho")}; telas: {Displays.Map()}");
+            return ok;
+        }, Thread.Sleep, tries: 3, stepMs: 300);
+        if (_rendering) _renderFailed = true; // a imagem do óculos caiu: recomeça o desenho
+        if (!back) GlassesLost();
     }
 
     /// <summary>Religa as telas que o modo "só o óculos" apagou.</summary>
@@ -377,9 +415,23 @@ public sealed class SessionRunner : IDisposable
 
     void Arrange(string glassDevice)
     {
-        var now = DisplayState.Capture().Monitors;
         var pref = _cfg.Posicoes?.ToDictionary(p => p.Key, p => new Point(p.Value[0], p.Value[1]), StringComparer.OrdinalIgnoreCase);
-        if (!DisplayState.Apply(MonitorArrangement.Plan(now, _vNames, glassDevice, pref), _vNames[VirtualCount / 2]))
+        // logo depois de ligar o óculos o Windows ainda está mexendo nas telas e pode recusar: relê tudo e tenta de novo
+        bool ok = Retry.Until(i =>
+        {
+            if (i > 0) { Displays.ExtendAll(); Thread.Sleep(500); glassDevice = FindGlassesOutput()?.DeviceName ?? glassDevice; }
+            var now = DisplayState.Capture().Monitors;
+            bool done = _vNames.All(v => now.Any(m => m.DeviceName.Equals(v, StringComparison.OrdinalIgnoreCase)))
+                        && DisplayState.Apply(MonitorArrangement.Plan(now, _vNames, glassDevice, pref), _vNames[VirtualCount / 2]);
+            if (!done) Log.Write($"arranjo recusado (tentativa {i + 1}); telas: {string.Join(", ", now.Select(m => $"{m.DeviceName}={m.Bounds}"))}");
+            else if (i > 0)
+            {
+                Log.Write($"arranjo aceito na tentativa {i + 1}");
+                foreach (var v in _vNames) if (!DpiScale.SetTo100(v)) Log.Write($"não consegui pôr {v} em 100%");
+            }
+            return done;
+        }, Thread.Sleep, tries: 4, stepMs: 1500);
+        if (!ok)
             throw new InvalidOperationException(L.T("O Windows recusou o arranjo das telas.", "Windows rejected the screen arrangement."));
     }
 
@@ -421,7 +473,14 @@ public sealed class SessionRunner : IDisposable
         _glassDev = glass.DeviceName;
         GlassesToCorner(_glassDev); // o Windows pode ter mudado o óculos de lugar; o resto fica como o usuário deixou
         TurnOthersOff();
-        glass = Outputs.List().First(o => o.DeviceName.Equals(_glassDev, StringComparison.OrdinalIgnoreCase));
+        // apagar as outras telas pode fazer a do óculos sumir por 1 ou 2 segundos: espera ela voltar
+        OutputRef? again = null;
+        long t0 = Environment.TickCount64;
+        if (!Retry.Until(_ => (again = FindGlassesOutput()) != null, Thread.Sleep, tries: OnlyGlassesGuard.SettleMs / 250, stepMs: 250))
+            throw new InvalidOperationException(L.T("O monitor do óculos não apareceu no Windows.", "Windows does not show the glasses as a display."));
+        if (Environment.TickCount64 - t0 >= 250) Log.Write($"a tela do óculos voltou depois de {Environment.TickCount64 - t0} ms");
+        glass = again!;
+        _glassDev = glass.DeviceName;
 
         // taxa máxima no óculos, só nesta sessão
         _rateBefore = Displays.Current(_glassDev).dmDisplayFrequency;

@@ -65,10 +65,24 @@ public static class Displays
     /// <summary>Código PnP do monitor ligado a \\.\DISPLAYn.</summary>
     public static string? MonitorPnp(string displayName)
     {
+        return PickMonitor(MonitorsOf(displayName));
+    }
+
+    /// <summary>Uma saída pode listar mais de um monitor (um deles desligado): vale o ativo; sem ativo, o primeiro.</summary>
+    public static string? PickMonitor(IReadOnlyList<(string Pnp, bool Active)> monitors) =>
+        monitors.Count == 0 ? null : monitors.FirstOrDefault(m => m.Active, monitors[0]).Pnp;
+
+    static List<(string Pnp, bool Active)> MonitorsOf(string displayName)
+    {
+        const int DISPLAY_DEVICE_ACTIVE = 0x1;
+        var list = new List<(string, bool)>();
         var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
-        if (!EnumDisplayDevicesW(displayName, 0, ref dd, 0)) return null;
-        var p = dd.DeviceID.Split('\\'); // MONITOR\MRG3131\{...}\0001
-        return p.Length > 1 ? p[1] : null;
+        for (int i = 0; EnumDisplayDevicesW(displayName, i, ref dd, 0); i++, dd.cb = Marshal.SizeOf<DISPLAY_DEVICE>())
+        {
+            var p = dd.DeviceID.Split('\\'); // MONITOR\MRG3131\{...}\0001
+            if (p.Length > 1) list.Add((p[1], (dd.StateFlags & DISPLAY_DEVICE_ACTIVE) != 0));
+        }
+        return list;
     }
 
     public static DEVMODE Current(string displayName)
@@ -137,6 +151,9 @@ public static class Displays
         return "";
     }
 
+    /// <summary>Que monitor está em cada saída ligada, para o registro (ex. "\\.\DISPLAY2=MRG3134").</summary>
+    public static string Map() => string.Join(", ", DisplayState.Capture().Monitors.Select(m => $"{m.DeviceName}={string.Join("+", MonitorsOf(m.DeviceName).Select(x => x.Pnp + (x.Active ? "" : "(inativo)")))}"));
+
     /// <summary>A tela faz parte da área de trabalho (não está apagada).</summary>
     public static bool IsAttached(string displayName)
     {
@@ -185,6 +202,19 @@ public static class Displays
         Put();
         Thread.Sleep(500);
         return rects.Keys.All(IsAttached);
+    }
+
+    /// <summary>Religa uma tela só, sem mexer nas outras (não usa Estender). Devolve o código do Windows (0 = ok).</summary>
+    public static int AttachOnly(string name, System.Drawing.Rectangle r)
+    {
+        var dm = new DEVMODE
+        {
+            dmSize = (short)Marshal.SizeOf<DEVMODE>(), dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT,
+            dmPositionX = r.X, dmPositionY = r.Y, dmPelsWidth = r.Width, dmPelsHeight = r.Height,
+        };
+        int code = ChangeDisplaySettingsExW(name, ref dm, IntPtr.Zero, CDS_UPDATEREGISTRY | CDS_NORESET, IntPtr.Zero);
+        int apply = ChangeDisplaySettingsExW(null, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+        return code != 0 ? code : apply;
     }
 
     [DllImport("user32.dll")] static extern int SetDisplayConfig(uint numPaths, IntPtr paths, uint numModes, IntPtr modes, uint flags);

@@ -81,6 +81,10 @@ public sealed record ArcSettings
     public ArcSettings Smaller() => this with { WidthDeg = Math.Clamp(WidthDeg - Step, 20f, 70f) };
     public ArcSettings Apart() => this with { GapDeg = Math.Clamp(GapDeg + Step, 0f, 30f) };
     public ArcSettings Together() => this with { GapDeg = Math.Clamp(GapDeg - Step, 0f, 30f) };
+    public ArcSettings Higher() => this with { HeightDeg = Math.Clamp(HeightDeg + Step, -20f, 20f) };
+    public ArcSettings Lower() => this with { HeightDeg = Math.Clamp(HeightDeg - Step, -20f, 20f) };
+    /// <summary>Plana, curva (100%), bem curva (200%) e plana de novo.</summary>
+    public ArcSettings NextCurve() => this with { CurvaturePct = CurvaturePct < 100f ? 100f : CurvaturePct < 200f ? 200f : 0f };
     public ArcSettings Clamped() => this with
     {
         WidthDeg = Math.Clamp(WidthDeg, 20f, 70f), GapDeg = Math.Clamp(GapDeg, 0f, 30f), HeightDeg = Math.Clamp(HeightDeg, -20f, 20f), CurvaturePct = Math.Clamp(CurvaturePct, 0f, 200f),

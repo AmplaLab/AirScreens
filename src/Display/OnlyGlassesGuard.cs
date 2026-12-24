@@ -10,7 +10,16 @@ public sealed class OnlyGlassesGuard
 
     public bool GaveUp { get; private set; }
 
+    /// <summary>Tempo para o Windows acabar de rearrumar as telas depois de apagarmos as outras.</summary>
+    public const int SettleMs = 5_000;
+
     public void TurnedOff(long nowMs) => _offAt = nowMs;
+
+    /// <summary>
+    /// A tela do óculos sumiu logo depois de apagarmos as outras, mas o sensor continua no USB: pode ser só o Windows
+    /// rearrumando as telas (visto no ROG Ally em 22/12/2026). Verdadeiro = esperar antes de tratar como queda.
+    /// </summary>
+    public bool Settling(long nowMs, bool sensorOnUsb) => sensorOnUsb && _offAt >= 0 && nowMs - _offAt < SettleMs;
 
     /// <summary>O óculos saiu. Devolve falso quando é hora de desistir de apagar as telas.</summary>
     public bool Lost(long nowMs)
